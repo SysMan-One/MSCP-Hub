@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_BLK"
-#define	__IDENT__	"X01-20ECO1"
-#define	__REV__		"1.20.1"
+#define	__IDENT__	"X01-20ECO2"
+#define	__REV__		"1.20.2"
 
 /*
 **++
@@ -12,7 +12,8 @@
 **  ABSTRACT:	Unit tests of the data of the MSCP server: READ, WRITE,
 **		COMPARE HOST DATA, ERASE over the block transfers of PPC, the
 **		order of the commands on a unit, ABORT, GET COMMAND STATUS, a
-**		connection that goes while the disk has a command.
+**		connection that goes while the disk has a command, a reset of the
+**		circuit with block transfers on it.
 **
 **		The oracle is a reference block transfer of PEDRIVER: the
 **		chunks of our READ must be laid out as the SNT_DAT of ALPHA1
@@ -37,6 +38,9 @@
 **
 **		29-NOV-2026	RRL	X01-20ECO1 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
 **						is clean under LeakSanitizer (TheWorks 48-114).
+**		29-NOV-2026	RRL	X01-20ECO2 : the circuit reset with two READs on its list of block transfers
+**						and one in the backend: the two freed, the third freed when it
+**						comes back after the circuit is gone (TheWorks todo of 29-NOV-2026).
 **--
 */
 
@@ -973,6 +977,52 @@ int		l_fd;
 	memcpy(l_req, s_t$pay(0), sizeof(l_req));
 	s_ntx = 0;
 	s_t$answer(l_port, s_e0_retcnf_a2, sizeof(s_e0_retcnf_a2), l_req);
+
+	/*
+	**  The circuit is reset with two READs on its list of block transfers
+	**  (the data of the first partly out, its last window full and not
+	**  acknowledged) and a third that the disk still has.  The list does not own its commands:
+	**  the reset ends the connection, and the end of the connection frees
+	**  the two with their buffers before the list is emptied; the third
+	**  is left to the backend and freed when it comes back - here after
+	**  the circuit itself is gone (TheWorks todo of 29-NOV-2026)
+	*/
+	{
+	MH$HRB	*l_ha, *l_hb;
+	int	l_fails0 = s_fails;
+
+	s_ntx = 0;
+	s_t$cmd(l_cmd, 0x00100001, 0x4000, MSCP$K_OP_READ, 0, MH$K_MSCP_MAXBCNT, 0);
+	s_t$mscp(l_port, l_cmd);
+	s_t$disk(l_port);
+	s_t$cmd(l_cmd, 0x00100002, 0x4000, MSCP$K_OP_READ, 0, 4096, 8);
+	s_t$mscp(l_port, l_cmd);
+	s_t$disk(l_port);
+	l_ha = l_vc->blkhead;
+	l_hb = l_vc->blktail;
+	$CHECK(l_ha && l_hb && (l_ha != l_hb) && (l_ha->vcnext == l_hb) && (l_ha->state == MH$K_HRB_SNDAT) && (l_hb->state == MH$K_HRB_SNDAT)
+		&& l_ha->moved && (l_ha->moved < l_ha->bcnt) && !l_hb->moved && (l_vc->nxmt == l_vc->window) && (l_port->nhrb == 2),
+		"reset: two READs on the list of the circuit, the first partly out, the window full");
+
+	s_t$cmd(l_cmd, 0x00100003, 0x4000, MSCP$K_OP_READ, 0, 65536, 16);
+	s_t$mscp(l_port, l_cmd);
+	$CHECK((l_port->nhrb == 3) && (l_port->units[0].current == 3), "... and a third the disk has");
+
+	if ( s_fails != l_fails0 )
+		fprintf(stderr, "T_BLK: nhrb %u, current %u, bufused %llu, nxmt %u, window %u, head %p, tail %p\n", l_port->nhrb, l_port->units[0].current,
+			(unsigned long long) l_port->bufused, l_vc->nxmt, l_vc->window, (void *) l_vc->blkhead, (void *) l_vc->blktail);
+
+	s_ntx = 0;
+	mh$tr_reset(l_port, &l_port->nodes[0]);
+	$CHECK(!l_vc->blkhead && !l_vc->blktail && (l_port->nhrb == 1) && (l_port->units[0].current == 1) && (l_port->bufused == 65536) && !s_ntx,
+		"reset: the two READs freed with their buffers (NHRB, BUFUSED), the third an orphan that holds the unit, nothing sent");
+
+	mh$tr_close(&l_port->nodes[0]);
+	l_vc = NULL;
+	s_t$disk(l_port);
+	$CHECK(!s_ntx && !l_port->nhrb && !l_port->bufused && !l_port->units[0].current,
+		"... the third comes back after the circuit is freed: freed, nothing sent, the unit free");
+	}
 
 	unlink(l_img);
 	unlink(l_img2);

@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHTR"
-#define	__IDENT__	"X.01-25ECO01"
-#define	__REV__		"1.25.1"
+#define	__IDENT__	"X.01-25ECO02"
+#define	__REV__		"1.25.2"
 
 /*
 **++
@@ -75,6 +75,10 @@
 **						packet no open channel takes fails the circuit.
 **		29-NOV-2026	RRL	X.01-25ECO01 : MH$TR_CLOSE, MH$TR_CLOSEALL: the circuit MH$TR_OPEN allocates
 **						is freed (TheWorks 48-114).
+**		29-NOV-2026	RRL	X.01-25ECO02 : MH$TR_RESET: why the list of block transfers is only
+**						emptied - it does not own its commands, the end of the
+**						connections has freed them by then (TheWorks todo of
+**						29-NOV-2026: not a leak at a reset; T_BLK checks it).
 **
 **--
 */
@@ -352,6 +356,17 @@ int	mh$tr_closeall	(
 **
 **	Forget the state of the transport of a node: the numbers, both caches,
 **	the queue.  The path state goes to CLOSED; the SB is kept.
+**
+**	The connections go first (MH$SCS_RESET): the MSCP server ends their
+**	commands, and a command on the list of block transfers of the circuit
+**	is taken off it and freed there (S_MH$HRB_PURGE, MH$BLK_CANCEL) - the
+**	list only links the commands, the table of the port owns them.  So the
+**	list is empty by the time it is forgotten here.  A command the disk
+**	still has is never on the list (it goes there when its READ is over);
+**	it is left to the backend as an orphan and freed when it comes back -
+**	at the stop of the server nothing reaps the backend any more, and
+**	such a command stays in the table until the process exits (it must
+**	not be freed while the kernel may still write into its buffer).
 **
 **  FORMAL PARAMETERS:
 **
