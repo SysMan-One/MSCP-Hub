@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHCC"
-#define	__IDENT__	"X.01-25ECO03"
-#define	__REV__		"1.25.3"
+#define	__IDENT__	"X.01-25ECO04"
+#define	__REV__		"1.25.4"
 
 /*
 **++
@@ -100,6 +100,12 @@
 **						full: its circuit is closed (MH$PPD_CLOSE) and freed with its
 **						packets (MH$TR_CLOSE) before the entry is cleared - it was
 **						lost at each reuse (TheWorks todo of 29-NOV-2026).
+**		29-NOV-2026	RRL	X.01-25ECO04 : a node that comes with another SCSNODE or system ID:
+**						the circuit of its entry is closed and freed even while another
+**						adapter carries it - that adapter is let go, and an entry that
+**						became an adapter of another node kept the circuit open with no
+**						channel, its connections and commands until the entry was
+**						reused (TheWorks todo of 29-NOV-2026).
 **
 **--
 */
@@ -1173,7 +1179,8 @@ static	MH$NODE	*s_mh$cc_find	(
 **	of this server.  A new node takes a free entry, or the one of the
 **	node unheard of the longest when it has no channel.  A node that
 **	comes with another SCSNODE or system ID than before has its channel
-**	closed (INCOMP_CHNL of PEDRIVER) and is checked again.
+**	closed (INCOMP_CHNL of PEDRIVER), the circuit of its entry closed
+**	and freed, and is checked again.
 **
 **  FORMAL PARAMETERS:
 **
@@ -1224,6 +1231,16 @@ unsigned	l_nlen;
 
 		if ( l_node->state != MH$K_CH_CLOSED )
 			s_mh$ch_close(a_port, l_node, "the node has changed its name or system ID");
+
+		/*
+		**  The circuit of the entry is of the node it was: closed under
+		**  the old name and freed with its packets, even while another
+		**  adapter of that node still carries it - S_MH$CC_LINK lets that
+		**  adapter go, and an entry that becomes an adapter of another
+		**  node never runs a circuit of its own
+		*/
+		mh$ppd_close(a_port, l_node, "the node has changed its name or system ID");
+		mh$tr_close(l_node);
 		}
 	else	{
 		if ( a_port->nnode < MH$K_MAXNODE )
@@ -1247,10 +1264,8 @@ unsigned	l_nlen;
 				}
 
 			/*
-			**  The circuit of the entry goes with it: closed first
-			**  - an entry that has become an adapter of another
-			**  node while another adapter carried its circuit
-			**  keeps it open - then freed with its packets
+			**  The circuit of the entry goes with it, freed with its
+			**  packets - closed first, should it be open
 			*/
 			mh$ppd_close(a_port, l_node, "its entry goes to another node, the table is full");
 			mh$tr_close(l_node);

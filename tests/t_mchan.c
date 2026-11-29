@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_MCHAN"
-#define	__IDENT__	"X01-23ECO2"
-#define	__REV__		"1.23.2"
+#define	__IDENT__	"X01-23ECO3"
+#define	__REV__		"1.23.3"
 
 /*
 **++
@@ -18,7 +18,8 @@
 **		channel of the larger buffer, with its channel sequence number;
 **		the circuit lives while one channel of the node is open; the
 **		entry of a node given to a new one when the table of the nodes
-**		is full takes its circuit with it.
+**		is full takes its circuit with it; so does an entry that comes
+**		as another node - its connections end at once.
 **
 **  AUTHOR:	StarLet Squad and Ruslan R. Laishev (AKA: BadAss SysMan)
 **
@@ -35,6 +36,12 @@
 **						entry became an adapter of another node; the heap shrinks
 **						by the circuit, so a plain build sees a leak too (TheWorks
 **						todo of 29-NOV-2026).
+**		29-NOV-2026	RRL	X01-23ECO3 : the EWA comes back as ALPHA9 while the EIA carries the
+**						circuit, a connection of DUDRIVER and a READ the disk has on
+**						it: the circuit is closed and freed at that HELLO, the READ
+**						left to the disk and freed when it comes back, ALPHA9 keeps its
+**						own; the same as ALPHA8, a node not known (TheWorks todo of
+**						29-NOV-2026).
 **--
 */
 
@@ -68,6 +75,7 @@
 #endif
 
 #include	"mh_def.h"
+#include	"mscp.h"
 #include	"t_frames.h"
 
 #define	T$K_MAXTX	16
@@ -83,6 +91,12 @@ static	uint8_t		s_lbreq [124];
 #define	T$K_TR		T$K_CC
 #define	T$K_PAY15	(T$K_TR + NISCA$K_TR_LEN_V15)
 #define	T$K_EIA_CHSEQ	5			/* LCL_CHAN_SEQ_NUM of the EIA's channel, not the EWA's 1	*/
+#define	T$K_PPD		1			/* Of the PPC part: W LENGTH, W PPD MTYPE, the SCS header	*/
+#define	T$K_HDR		(T$K_PPD + 4)
+#define	T$K_BODY	(T$K_HDR + NISCA$K_SCS_BODY)
+#define	T$K_CONID_A1	0xBD2F0006U		/* The CONID of the client				*/
+#define	T$K_CONID_US	0x00010001U		/* Ours: the first CDT, generation 1			*/
+#define	T$K_BNAME	0xC8200803U		/* The buffer of the client				*/
 
 static	const uint8_t	s_ewa [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x40, 0x01 };
 static	const uint8_t	s_eia [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x41, 0x01 };
@@ -251,6 +265,117 @@ unsigned	l_len = sizeof(s_lbreq);
 		}
 
 	return	mh$cc_input(a_port, l_f, l_len);
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	An SCS message of ALPHA1 made up from nothing, sequenced on its
+**	circuit by one of its adapters, acknowledging all we have sent.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**	a_vc		The circuit of ALPHA1
+**	a_ch		The entry of the adapter: its address, its channel
+**	a_mtype		The SCS message type
+**	a_credit	Its credit
+**	a_dst		DST_CONID
+**	a_body		The body
+**	a_blen		Its length
+**
+**  RETURN VALUE:
+**	The condition value of MH$CC_INPUT.
+**--
+*/
+static	int	s_t$scs	(
+		MH$PORT *	a_port,
+	const	MH$VC *		a_vc,
+	const	MH$NODE *	a_ch,
+		unsigned	a_mtype,
+		int		a_credit,
+		uint32_t	a_dst,
+	const	uint8_t *	a_body,
+		unsigned	a_blen
+			)
+{
+uint8_t		l_f [NISCA$K_MAXFRAME], *l_tr = l_f + T$K_TR, *l_p = l_f + T$K_PAY15;
+unsigned	l_len = T$K_PAY15 + T$K_BODY + a_blen;
+uint32_t	l_seq = a_vc->hsr + 1, l_ack = a_vc->nsu - 1;
+
+	memcpy(l_f, s_conreq_alpha1, T$K_PAY15);
+	memcpy(l_f + NISCA$K_SZ_MAC, a_ch->mac, NISCA$K_SZ_MAC);
+	nisca$put16(l_f + NISCA$K_SZ_ETH, (uint16_t) (l_len - NISCA$K_SZ_LANHDR));
+	l_tr[NISCA$K_TR_FLAG] = NISCA$M_TR_DATA | NISCA$M_TR_SEQ | NISCA$M_TR_ACK | NISCA$M_TR_FLAG_EXT;
+	nisca$put16(l_tr + NISCA$K_TR_SEQ, (uint16_t) l_seq);
+	nisca$put32(l_tr + NISCA$K_TR_MSG_SEQ, l_seq);
+	nisca$put16(l_tr + NISCA$K_TR_ACK, (uint16_t) l_ack);
+	nisca$put32(l_tr + NISCA$K_TR_ACK_SEQ, l_ack);
+	nisca$put16(l_tr + NISCA$K_TR_RMT_CHSEQ, a_ch->lcl_chseq);
+
+	l_p[0] = NISCA$K_PPC_SNT_SEQ;
+	nisca$put16(l_p + T$K_PPD, (uint16_t) (NISCA$K_SCS_OVHD + a_blen));
+	nisca$put16(l_p + T$K_PPD + 2, NISCA$K_PPD_SCS_MSG);
+	nisca$put16(l_p + T$K_HDR + NISCA$K_SCS_MTYPE, (uint16_t) a_mtype);
+	nisca$put16(l_p + T$K_HDR + NISCA$K_SCS_CREDIT, (uint16_t) (int16_t) a_credit);
+	nisca$put32(l_p + T$K_HDR + NISCA$K_SCS_DST_CONID, a_dst);
+	nisca$put32(l_p + T$K_HDR + NISCA$K_SCS_SRC_CONID, T$K_CONID_A1);
+	memcpy(l_p + T$K_BODY, a_body, a_blen);
+
+	return	mh$cc_input(a_port, l_f, l_len);
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	A command of DUDRIVER, 36 octets, on the connection of the disk class
+**	driver: READ and the like get BYTE_CNT, the buffer of the client and
+**	LBN.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**	a_vc		The circuit of ALPHA1
+**	a_ch		The entry of the adapter that sends it
+**	a_ref		CMD_REF
+**	a_unit		The unit
+**	a_op		The opcode
+**	a_bcnt		BYTE_CNT
+**	a_lbn		LBN
+**
+**  RETURN VALUE:
+**	The condition value of MH$CC_INPUT.
+**--
+*/
+static	int	s_t$mscp	(
+		MH$PORT *	a_port,
+	const	MH$VC *		a_vc,
+	const	MH$NODE *	a_ch,
+		uint32_t	a_ref,
+		uint16_t	a_unit,
+		uint8_t		a_op,
+		uint32_t	a_bcnt,
+		uint32_t	a_lbn
+			)
+{
+uint8_t	l_cmd [36] = {0};
+
+	nisca$put32(l_cmd + MSCP$K_CMD_REF, a_ref);
+	nisca$put16(l_cmd + MSCP$K_UNIT, a_unit);
+	l_cmd[MSCP$K_OPCODE] = a_op;
+	nisca$put32(l_cmd + MSCP$K_BYTE_CNT, a_bcnt);
+	nisca$put32(l_cmd + MSCP$K_BUFFER + NISCA$K_BD_BOFF, 0);
+	nisca$put32(l_cmd + MSCP$K_BUFFER + NISCA$K_BD_BNAME, T$K_BNAME);
+	nisca$put32(l_cmd + MSCP$K_BUFFER + NISCA$K_BD_RCONID, T$K_CONID_US);
+	nisca$put32(l_cmd + MSCP$K_LBN, a_lbn);
+
+	return	s_t$scs(a_port, a_vc, a_ch, NISCA$K_SCS_APPL_MSG, 1, T$K_CONID_US, l_cmd, sizeof(l_cmd));
 }
 
 
@@ -659,38 +784,112 @@ uint16_t	l_seq, l_our = 0;
 
 	/*
 	**  The EWA comes back as ALPHA9, a node of the same system ID already
-	**  known by another adapter, while the EIA carries the circuit: its
-	**  channel closes, the entry becomes an adapter of ALPHA9 and keeps
-	**  the circuit, open - a channel that closes then closes the circuit
-	**  of its owner, ALPHA9, not this one.  The entry is taken when the
-	**  table is full: the circuit is closed before it is freed.  Three
-	**  entries are free to take, unheard of as long: three new nodes take
-	**  them, whatever the order
+	**  known by another adapter, while the EIA carries the circuit - with
+	**  a connection of DUDRIVER on it and a READ the disk has.  The channel
+	**  of the EWA closes, the entry becomes an adapter of ALPHA9: the
+	**  circuit of ALPHA1 has no channel any more - the EIA owns itself now
+	**  - and goes at once, closed and freed with its packets.  The
+	**  connection ends, the READ is left to the disk and freed when it
+	**  comes back, nothing is sent.  The circuit of ALPHA9 is not touched
 	*/
+	{
+	static	MH$CFG	s_cfg;
+	static	const uint8_t	s_b0 [4] = {0};
+	char		l_img [] = "t_mchan_XXXXXX", l_spec [64];
+	uint8_t		l_b [52];
+	int		l_fd = mkstemp(l_img);
+	MH$VC		*l_vc9;
+	unsigned	l_norph;
+
 	s_t$setup(l_port);
 	l_a1 = &l_port->nodes[0];
 	l_a1b = &l_port->nodes[1];
 	l_vc = l_a1->vc;
+	l_vc->window = l_vc->maxwin;
+
+	$CHECK((l_fd >= 0) && !ftruncate(l_fd, 1024 * 1024), "a disk of 1 MB");
+	close(l_fd);
+	s_cfg.alloclass = 42;
+	snprintf(l_spec, sizeof(l_spec), "dka100,%s", l_img);
+	$ASCLEN(&s_cfg.unit[0]) = (unsigned char) strlen(l_spec);
+	memcpy($ASCPTR(&s_cfg.unit[0]), l_spec, strlen(l_spec));
+	$CHECK((1 & mh$mscp_init(l_port, &s_cfg)) && (l_port->nunit == 1) && (mh$bk_fd() >= 0), "ALPHA2 serves $42$DKA100, the backend started");
+
+	memset(l_b, ' ', sizeof(l_b));
+	nisca$put16(l_b + NISCA$K_SCS_MIN_CR, 2);
+	nisca$put16(l_b + NISCA$K_SCS_STATUS, 1);
+	memcpy(l_b + 4, "MSCP$DISK", 9);
+	memcpy(l_b + 20, "VMS$DISK_CL_DRVR", 16);
+	s_ntx = 0;
+	s_t$scs(l_port, l_vc, l_a1b, NISCA$K_SCS_CON_REQ, 10, 0, l_b, sizeof(l_b));
+	memcpy(l_b, s_b0, sizeof(s_b0));
+	nisca$put16(l_b + NISCA$K_SCS_STATUS, 1);
+	s_ntx = 0;
+	s_t$scs(l_port, l_vc, l_a1b, NISCA$K_SCS_ACCP_RSP, 0, T$K_CONID_US, l_b, 4);
+	$CHECK(l_vc->cdt[0].state == MH$K_CDT_OPEN, "the connection of DUDRIVER by the EIA, open");
+
+	s_ntx = 0;
+	s_t$mscp(l_port, l_vc, l_a1b, 0x00010001, 0x4000, MSCP$K_OP_ONLIN, 0, 0);
+	s_ntx = 0;
+	s_t$mscp(l_port, l_vc, l_a1b, 0x00020001, 0x4000, MSCP$K_OP_READ, 65536, 16);
+	$CHECK(!s_ntx && (l_port->nhrb == 1) && (l_port->units[0].current == 1), "... a READ the disk has");
+
 	s_t$hello(l_port, s_a9, "ALPHA9");
 	l_a9 = &l_port->nodes[2];
 	$CHECK((l_port->nnode == 3) && !l_a9->owner && !l_a9->vc, "ALPHA9 by an adapter of its own");
+	$CHECK((1 & mh$tr_open(l_port, l_a9)) && (l_vc9 = l_a9->vc), "... a circuit of its own");
+	l_vc9->pbstate = MH$K_PB_OPEN;
 
+	l_poolsz = (size_t) MH$K_TR_NPKT * l_vc->paysz;
+	l_heap = s_t$heap();
+	s_ntx = 0;
 	s_t$hello(l_port, s_ewa, "ALPHA9");
-	$CHECK((l_a1->owner == l_a9) && !l_a1b->owner && (l_a1->vc == l_vc) && (l_vc->pbstate == MH$K_PB_OPEN),
-		"the EWA as ALPHA9: an adapter of ALPHA9 now, the circuit stays with its entry, open");
+	$CHECK((l_a1->owner == l_a9) && !l_a1b->owner && (l_a1b->state == MH$K_CH_OPEN), "the EWA as ALPHA9: an adapter of ALPHA9 now, the EIA owns itself");
+	$CHECK(!l_a1->vc && (!l_heap || (l_heap >= s_t$heap() + l_poolsz + sizeof(MH$VC))), "... the circuit of the entry freed, the packets with it");
+	for ( unsigned i = l_norph = 0; i < MH$K_MAXHRB; i++ )
+		l_norph += l_port->hrb[i] && l_port->hrb[i]->orphan;
+
+	$CHECK((l_port->nhrb == 1) && (l_norph == 1) && (l_port->units[0].current == 1),
+		"... its connection ended, the READ left to the disk");
+	$CHECK((l_a9->vc == l_vc9) && (l_vc9->pbstate == MH$K_PB_OPEN) && !l_a9->owner && !l_a9->xch && !l_a1->xch && !l_a1b->xch,
+		"... the circuit of ALPHA9 untouched, no channel points to the entry");
+
+	mh$bk_wait(l_port, 30000);
+	$CHECK(!s_ntx && !l_port->nhrb && !l_port->bufused && !l_port->units[0].current,
+		"the READ comes back: freed, nothing sent, the unit free");
 
 	s_t$run(l_port, MH$K_LISTEN_TMO + MH$K_TICKS_SEC, 0, 0);
-	$CHECK((l_a1->state == MH$K_CH_CLOSED) && (l_a1b->state == MH$K_CH_CLOSED) && (l_vc->pbstate == MH$K_PB_OPEN),
-		"... all the channels closed, the circuit still open");
+	$CHECK((l_a1->state == MH$K_CH_CLOSED) && (l_a1b->state == MH$K_CH_CLOSED) && !l_a1->vc && !l_a1b->vc,
+		"... all the channels closed, no circuit on either entry");
 
+	/*
+	**  The table full: the entry is taken - three entries are free to
+	**  take, unheard of as long: three new nodes take them, whatever the
+	**  order
+	*/
 	s_t$fill(l_port);
-	l_heap = s_t$heap();
 	s_t$hello(l_port, s_new3, "NEWBI3");
 	s_t$hello(l_port, s_new4, "NEWBI4");
 	s_t$hello(l_port, s_new5, "NEWBI5");
 	$CHECK((!memcmp(l_a1->mac, s_new3, NISCA$K_SZ_MAC) || !memcmp(l_a1->mac, s_new4, NISCA$K_SZ_MAC) || !memcmp(l_a1->mac, s_new5, NISCA$K_SZ_MAC))
 		&& !l_a1->vc && !l_a1->owner, "three new nodes: the entry of the EWA is taken, no circuit on it");
-	$CHECK(!l_heap || (l_heap >= s_t$heap() + l_poolsz + sizeof(MH$VC)), "... its circuit closed and freed, the packets with it");
+
+	/*
+	**  The EWA comes back as ALPHA8, a node not known: the entry owns
+	**  itself, the EIA is let go, the circuit has no channel either - it
+	**  goes too
+	*/
+	s_t$setup(l_port);
+	l_a1 = &l_port->nodes[0];
+	l_a1b = &l_port->nodes[1];
+	l_vc = l_a1->vc;
+	s_ntx = 0;
+	s_t$hello(l_port, s_ewa, "ALPHA8");
+	$CHECK(!l_a1->owner && !l_a1b->owner && (l_a1b->state == MH$K_CH_OPEN) && !l_a1->vc && !l_a1b->vc,
+		"the EWA as ALPHA8: a node of its own, the EIA owns itself, the circuit freed");
+
+	unlink(l_img);
+	}
 	}
 
 	/*

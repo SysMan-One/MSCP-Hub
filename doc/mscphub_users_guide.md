@@ -1902,7 +1902,9 @@ puts in; "(s)" stands for a plural ending.
 
     After a failure the server restarts the channel at once, and the node opens the circuit again in a
     few seconds. A circuit closed because its entry goes to another node is of an adapter silent for 8
-    seconds at least, with no channel: nothing restarts.
+    seconds at least, with no channel: nothing restarts. The reason "the node has changed its name or
+    system ID" comes even while another adapter of the node keeps its channel open: the circuit was of
+    the node that had the address before, and the server restarts nothing for it.
 
     *User Action:* None if the circuit opens again. If it closes again and again, see Section 7.5.
 

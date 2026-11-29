@@ -324,7 +324,11 @@ a packet of the circuit goes by: of the open ones whose buffer takes it, the one
 buffer, the one used last while it is as good. The circuit closes with the last channel of the node,
 not before; a served SOLICIT_SRV closes the other channels of the node, since a node that boots has
 no runtime channel left. An owner whose circuit runs over another adapter is never taken for a new
-node when the table is full.
+node when the table is full. An entry whose node comes with another name or system ID loses its
+circuit at once (`s_mh$cc_node`: `mh$ppd_close`, then `mh$tr_close`), even while another adapter
+still carries it: `s_mh$cc_link` lets that adapter go, and an entry that becomes an adapter of
+another node runs no circuit of its own - a circuit left there would have no channel, never be
+ticked, and keep its connections and commands.
 
 ## 3.4 mh_tr.c
 

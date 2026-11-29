@@ -42,6 +42,8 @@
 #					with no cast warnings on a 32-bit target under MH_STRICT).
 #		29-NOV-2026	RRL	X.01-25ECO05 : MHTR frees the circuits at the stop (TheWorks 48-114).
 #		29-NOV-2026	RRL	X.01-25ECO06 : MHCC frees the circuit of a node entry it reuses.
+#		29-NOV-2026	RRL	X.01-25ECO07 : MHCC closes the circuit of a node that changes its
+#					name or system ID while another adapter carries it.
 #
 #---
 

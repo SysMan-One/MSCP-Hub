@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHTR"
-#define	__IDENT__	"X.01-25ECO03"
-#define	__REV__		"1.25.3"
+#define	__IDENT__	"X.01-25ECO04"
+#define	__REV__		"1.25.4"
 
 /*
 **++
@@ -82,6 +82,10 @@
 **		29-NOV-2026	RRL	X.01-25ECO03 : MH$TR_CLOSE: its description says MHCC calls it too, for
 **						the entry of a node taken by a new one (TheWorks todo of
 **						29-NOV-2026).  No change to the code.
+**		29-NOV-2026	RRL	X.01-25ECO04 : MH$TR_CLOSE: its description says MHCC also frees the
+**						circuit of an entry whose node comes with another SCSNODE or
+**						system ID (TheWorks todo of 29-NOV-2026).  No change to the
+**						code.
 **
 **--
 */
@@ -301,9 +305,10 @@ unsigned	l_mtu, l_n = 0;
 **	stop of the server) and reads nothing of it afterwards; a node
 **	without a circuit is left as it is.  A circuit is kept for the life
 **	of the entry of the node: the server frees all of them when it has
-**	done with the statistics of its stop (MH$TR_CLOSEALL), and MHCC frees
-**	the one of an entry it gives to a new node when the table of the
-**	nodes is full, after MH$PPD_CLOSE.
+**	done with the statistics of its stop (MH$TR_CLOSEALL), and MHCC frees,
+**	after MH$PPD_CLOSE, the one of an entry it gives to a new node when
+**	the table of the nodes is full and the one of an entry whose node
+**	comes with another SCSNODE or system ID.
 **
 **  FORMAL PARAMETERS:
 **

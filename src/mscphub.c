@@ -1,6 +1,6 @@
 #define	__MODULE__	"MSCPHUB"
-#define	__IDENT__	"X.01-25ECO06"
-#define	__REV__		"1.25.6"
+#define	__IDENT__	"X.01-25ECO07"
+#define	__REV__		"1.25.7"
 
 /*
 **++
@@ -110,6 +110,10 @@
 **		29-NOV-2026	RRL	X.01-25ECO06 : the entry of a node taken by a new one when the table of
 **					the nodes is full frees the circuit of the old one, closed first
 **					(MHCC X.01-25ECO03; TheWorks todo of 29-NOV-2026).
+**		29-NOV-2026	RRL	X.01-25ECO07 : a node that comes with another SCSNODE or system ID
+**					has the circuit of its entry closed and freed even while another
+**					adapter carries it (MHCC X.01-25ECO04, MHTR X.01-25ECO04;
+**					TheWorks todo of 29-NOV-2026).
 **
 **--
 */
