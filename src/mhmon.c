@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHMON"
-#define	__IDENT__	"X01-21"
-#define	__REV__		"1.21.0"
+#define	__IDENT__	"X.01-21ECO01"
+#define	__REV__		"1.21.1"
 
 /*
 **++
@@ -56,6 +56,11 @@
 **		22-OCT-2026	RRL	X01-18 : a recording waits for a server at its start also without
 **						/NODE, as it said it did; NOSERVER once.
 **		25-OCT-2026	RRL	X01-21 : the channel of a SOLICIT_SRV, the path a START of ours opens.
+**		29-NOV-2026	RRL	X.01-21ECO01 : /ENDING=hh:mm[:ss] read by mh$hms() (MHUTL), the $SCAN_FAO
+**						of StarLet 1.9.1, not by sscanf("%u:%u:%u"): a blank or a
+**						sign before a field, a ':' with no seconds after it and junk
+**						after the time ("12:30x", "12:30:45:99") are refused now,
+**						and the log tells the column.
 **
 **--
 */
@@ -1499,8 +1504,9 @@ static	int	s_mhmon$check	(
 struct stat	l_st;
 struct tm	l_tm;
 time_t		l_now = time(NULL);
-unsigned	l_h = 0, l_m = 0, l_s = 0;
-int		l_n;
+uint8_t		l_h = 0, l_m = 0, l_s = 0;
+size_t		l_pos;
+int		l_sts;
 size_t		l_len;
 
 	if ( a_class )
@@ -1546,10 +1552,12 @@ size_t		l_len;
 
 	if ( $ASCLEN(&s_cfg.ending) )
 		{
-		l_n = sscanf($ASCPTR(&s_cfg.ending), "%u:%u:%u", &l_h, &l_m, &l_s);
+		if ( !(1 & (l_sts = mh$hms($ASCPTR(&s_cfg.ending), $ASCLEN(&s_cfg.ending), &l_h, &l_m, &l_s, &l_pos))) )
+			{
+			mh$scanerr("ENDING", $ASCPTR(&s_cfg.ending), l_pos, l_sts);
 
-		if ( (l_n < 2) || (l_h > 23) || (l_m > 59) || (l_s > 59) )
 			return	$MHMSG(MH$_IVPARAM, $ASCPTR(&s_cfg.ending), "ENDING", "hh:mm[:ss] is expected");
+			}
 
 		localtime_r(&l_now, &l_tm);
 		l_tm.tm_hour = (int) l_h;

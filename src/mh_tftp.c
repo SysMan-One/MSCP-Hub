@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHTFTP"
-#define	__IDENT__	"X.01-25ECO01"
-#define	__REV__		"1.25.1"
+#define	__IDENT__	"X.01-25ECO02"
+#define	__REV__		"1.25.2"
 
 /*
 **++
@@ -62,6 +62,16 @@
 **		24-NOV-2026	CLD	X.01-25 : Initial version.
 **		26-NOV-2026	RRL	X.01-25ECO01 : the end of IPB.EXE holds the HELLO of the server
 **					till the SOLICIT_SRV of the satellite (MHCC).
+**		29-NOV-2026	RRL	X.01-25ECO02 : the texts read by the $SCAN_FAO of StarLet 1.9.1:
+**					- /IPADDRESS and /GATEWAY by "!%I" and "/!UB{8,30}"
+**					  (mh$tftp_ipaddr, was strtoul() per octet): an octet with a
+**					  leading zero ("010", octal to inet_aton) is refused now;
+**					- the value of an option of a RRQ by "!UQ" (mh$tftp_optval, was
+**					  strtoul(), which took a blank, a sign, and an overlong
+**					  number as ULONG_MAX): such an option is not answered now;
+**					  /TRACE tells the column for blksize, tsize and timeout,
+**					  the value cut to 32 characters and made printable;
+**					- the column of a refused parameter goes to the log.
 **
 **--
 */
@@ -194,60 +204,95 @@ static	uint8_t		s_frame [MH$K_SZ_FRAME];	/* What we send: one at a time			*/
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
-**	Take an IPv4 address in dotted decimal, a.b.c.d, with a prefix length
-**	after it, /nn, if one may be.
+**	Take an IPv4 address in dotted decimal, a.b.c.d ("!%I": each octet
+**	0 - 255 of 1 to 3 digits, no leading zero), with a prefix length
+**	after it, /nn of 8 - 30, if one may be.
 **
 **  FORMAL PARAMETERS:
 **
-**	a_str		The text, ASCIZ
+**	a_txt		The text, no terminating zero needed
+**	a_len		Its length
 **	a_addr		Output: the address, host order
 **	a_plen		Output: the prefix length, -1 - none; NULL - none may be
+**	a_pos		Output: where the scan stopped; may be NULL
 **
 **  RETURN VALUE:
-**	STS$K_SUCCESS; STS$K_ERROR - not an address.
+**	STS$K_SUCCESS; a FAO$K_* condition value - not an address.
 **--
 */
-static	int	s_mh$ip_addr	(
-	const	char *		a_str,
+int	mh$tftp_ipaddr	(
+	const	char *		a_txt,
+		size_t		a_len,
 		uint32_t *	a_addr,
-		int *		a_plen
+		int *		a_plen,
+		size_t *	a_pos
 			)
 {
-const	char	*l_p = a_str;
-char		*l_end;
-unsigned long	l_v;
-uint32_t	l_a = 0;
+uint8_t	l_b [4], l_plen = 0;
+size_t	l_pos = 0, l_pos2 = 0;
+int	l_sts;
 
-	for ( int i = 0; i < 4; i++ )
+	/*
+	**  The address, then the rest: nothing, or /nn where a prefix may be
+	*/
+	if ( (1 & (l_sts = $SCAN_FAO("!%I!+", a_txt, a_len, &l_pos, $U8(l_b)))) && (l_pos < a_len) )
 		{
-		if ( (*l_p < '0') || (*l_p > '9') )
-			return	STS$K_ERROR;
-
-		l_v = strtoul(l_p, &l_end, 10);
-
-		if ( (l_v > 255) || (l_end - l_p > 3) || ((i < 3) && (*l_end != '.')) )
-			return	STS$K_ERROR;
-
-		l_a = (l_a << 8) | (uint32_t) l_v;
-		l_p = l_end + (i < 3);
+		if ( a_plen )
+			{
+			l_sts = $SCAN_FAO("/!UB{8,30}", a_txt + l_pos, a_len - l_pos, &l_pos2, $U8(&l_plen));
+			l_pos += l_pos2;
+			}
+		else	l_sts = FAO$K_TRAIL;
 		}
+
+	if ( a_pos )
+		*a_pos = l_pos;
+
+	if ( !(1 & l_sts) )
+		return	l_sts;
 
 	if ( a_plen )
-		*a_plen = -1;
+		*a_plen = l_plen ? (int) l_plen : -1;
 
-	if ( *l_p == '/' )
-		{
-		if ( !a_plen || (l_p[1] < '0') || (l_p[1] > '9') || ((l_v = strtoul(l_p + 1, &l_end, 10)), *l_end) || (l_v < 8) || (l_v > 30) )
-			return	STS$K_ERROR;
-
-		*a_plen = (int) l_v;
-		}
-	else if ( *l_p )
-		return	STS$K_ERROR;
-
-	*a_addr = l_a;
+	*a_addr = ((uint32_t) l_b[0] << 24) | ((uint32_t) l_b[1] << 16) | ((uint32_t) l_b[2] << 8) | l_b[3];
 
 	return	STS$K_SUCCESS;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Take the value of an option of a RRQ (RFC 2347): a whole decimal
+**	number of up to 64 bits, nothing before or after it.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_txt		The value, no terminating zero needed
+**	a_len		Its length
+**	a_val		Output: the number, not changed if the text is refused
+**	a_pos		Output: where the scan stopped; may be NULL
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS; a FAO$K_* condition value - not such a number.
+**--
+*/
+int	mh$tftp_optval	(
+	const	char *		a_txt,
+		size_t		a_len,
+		uint64_t *	a_val,
+		size_t *	a_pos
+			)
+{
+uint64_t	l_val;
+int		l_sts;
+
+	if ( 1 & (l_sts = $SCAN_FAO("!UQ", a_txt, a_len, a_pos, $U64(&l_val))) )
+		*a_val = l_val;
+
+	return	l_sts;
 }
 
 
@@ -461,7 +506,8 @@ int	mh$tftp_init	(
 {
 char		l_spec [ASC$K_SZ + 1], l_mac [3 * NISCA$K_SZ_MAC], l_a [16], l_b [16];
 unsigned	l_nip = 0;
-int		l_plen;
+size_t		l_pos;
+int		l_plen, l_sts;
 
 	memcpy(s_hubname, $ASCPTR(&a_cfg->node), $ASCLEN(&a_cfg->node));
 	s_hubname[$ASCLEN(&a_cfg->node)] = '\0';
@@ -481,8 +527,12 @@ int		l_plen;
 		memcpy(l_spec, $ASCPTR(&a_cfg->ipaddr), $ASCLEN(&a_cfg->ipaddr));
 		l_spec[$ASCLEN(&a_cfg->ipaddr)] = '\0';
 
-		if ( !(1 & s_mh$ip_addr(l_spec, &a_port->ipaddr, &l_plen)) )
+		if ( !(1 & (l_sts = mh$tftp_ipaddr(l_spec, $ASCLEN(&a_cfg->ipaddr), &a_port->ipaddr, &l_plen, &l_pos))) )
+			{
+			mh$scanerr("IPADDRESS", l_spec, l_pos, l_sts);
+
 			return	$MHMSG(MH$_IVPARAM, l_spec, "IPADDRESS", "an address and its prefix length, 192.168.42.5/24, is expected");
+			}
 
 		l_plen = (l_plen < 0) ? 24 : l_plen;
 		a_port->ipmask = ~0U << (32 - l_plen);
@@ -499,8 +549,10 @@ int		l_plen;
 		if ( !a_port->ipaddr )
 			return	$MHMSG(MH$_IVPARAM, l_spec, "GATEWAY", "given without /IPADDRESS");
 
-		if ( !(1 & s_mh$ip_addr(l_spec, &a_port->gateway, NULL))
-			|| ((a_port->gateway & a_port->ipmask) != (a_port->ipaddr & a_port->ipmask)) || (a_port->gateway == a_port->ipaddr) )
+		if ( !(1 & (l_sts = mh$tftp_ipaddr(l_spec, $ASCLEN(&a_cfg->gateway), &a_port->gateway, NULL, &l_pos))) )
+			mh$scanerr("GATEWAY", l_spec, l_pos, l_sts);
+
+		if ( !(1 & l_sts) || ((a_port->gateway & a_port->ipmask) != (a_port->ipaddr & a_port->ipmask)) || (a_port->gateway == a_port->ipaddr) )
 			return	$MHMSG(MH$_IVPARAM, l_spec, "GATEWAY", "an address in the network of /IPADDRESS, not its own, is expected");
 		}
 
@@ -1485,13 +1537,29 @@ int		l_tsize = 0, l_blk = 0, l_status;
 
 	for ( unsigned i = 2; i + 1 < l_ns; i += 2 )
 		{
-		unsigned long	l_v;
-		char		*l_end;
+		uint64_t	l_v;
+		size_t		l_pos;
+		int		l_sts;
 
-		l_v = strtoul(l_s[i + 1], &l_end, 10);
+		/*
+		**  A value that is not a whole number: the option is not
+		**  answered, as one we do not know.  /TRACE tells it for an option
+		**  we handle only, the value cut and made printable - it is of the
+		**  wire
+		*/
+		if ( !(1 & (l_sts = mh$tftp_optval(l_s[i + 1], strlen(l_s[i + 1]), &l_v, &l_pos))) )
+			{
+			if ( a_port->trace && (!strcasecmp(l_s[i], "blksize") || !strcasecmp(l_s[i], "tsize") || !strcasecmp(l_s[i], "timeout")) )
+				{
+				char	l_val [33];
 
-		if ( *l_end || !*l_s[i + 1] )
+				$LOG_FAO(STS$K_WARN, "TFTP of !AZ to !AZ: option !AZ, value \"!AZ\" refused at column !UL, status !XL",
+					l_name, a_sat->name, !strcasecmp(l_s[i], "blksize") ? "blksize" : !strcasecmp(l_s[i], "tsize") ? "tsize" : "timeout",
+					s_mh$tftp_clean(l_s[i + 1], l_val, sizeof(l_val)), (unsigned) l_pos + 1, l_sts);
+				}
+
 			continue;
+			}
 
 		if ( !strcasecmp(l_s[i], "blksize") && !l_blk && (l_v >= TFTP$K_MINBLK) && (l_v <= TFTP$K_MAXBLK) )
 			{

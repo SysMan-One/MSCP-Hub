@@ -27,9 +27,10 @@
 .\"					/IPADDRESS, /GATEWAY.
 .\"		25-NOV-2026	RRL	X.01-25ECO02 : a satellite gets its system disk first.
 .\"		26-NOV-2026	RRL	X.01-25ECO03 : no HELLO while a satellite starts its boot driver.
+.\"		29-NOV-2026	RRL	X.01-25ECO04 : StarLet 1.9.1; the values are read strictly.
 .\"
 .\"---
-.TH MSCPHUB 8 "26 November 2026" "MSCPHUB @MH_IDENT@" "System Administration"
+.TH MSCPHUB 8 "29 November 2026" "MSCPHUB @MH_IDENT@" "System Administration"
 .SH NAME
 mscphub \- MSCP disk server for OpenVMS nodes, over NISCA
 .SH SYNOPSIS
@@ -77,6 +78,11 @@ may be written for
 A parameter the server does not know is passed over with a warning \- read
 the log after a change.
 .SH PARAMETERS
+In the values of /UNITn, /SATELLITEn, /IPADDRESS, /GATEWAY and /MODBUS a
+number is a whole decimal number in its range, with nothing before or after
+it: no blank, no sign, no 0x.  An octet of an IPv4 address
+has no leading zero.  A value that is not so is refused (IVPARAM), and a
+line before the message tells the column where it went wrong.
 .TP
 .BI /CONFIG= file
 Read the parameters from

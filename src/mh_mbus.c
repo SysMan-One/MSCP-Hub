@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHMBUS"
-#define	__IDENT__	"X.01-24ECO03"
-#define	__REV__		"1.24.3"
+#define	__IDENT__	"X.01-24ECO04"
+#define	__REV__		"1.24.4"
 
 /*
 **++
@@ -55,6 +55,12 @@
 **						keep its first 8 as before.  MH$K_MB_MAPVERS 2.  2B/0E
 **						object 2 is the IDENT of the product (of the block), not
 **						the one of this module.
+**		29-NOV-2026	RRL	X.01-24ECO04 : the port of /MODBUS read by "!UW{1,65535}" of the
+**						$SCAN_FAO of StarLet 1.9.1 (mh$mbus_port), was strtoul():
+**						a blank, a sign ("-18446744073709551115" was 501) are
+**						refused now, and the port goes to getaddrinfo() as the
+**						number printed again - the text was copied into an area
+**						of 8 octets by its own length, so "00000000502" ran past it.
 **
 **--
 */
@@ -62,6 +68,7 @@
 #define	_GNU_SOURCE	1			/* accept4()					*/
 
 #include	<errno.h>
+#include	<stdio.h>
 #include	<string.h>
 #include	<stdlib.h>
 #include	<unistd.h>
@@ -549,6 +556,41 @@ int		l_n, l_fd;
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
+**	Take the port of /MODBUS: a whole decimal number 1 - 65535.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_txt		The text, no terminating zero needed
+**	a_len		Its length
+**	a_port		Output: the port, not changed if the text is refused
+**	a_pos		Output: where the scan stopped; may be NULL
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS; a FAO$K_* condition value - not a port.
+**--
+*/
+int	mh$mbus_port	(
+	const	char *		a_txt,
+		size_t		a_len,
+		uint16_t *	a_port,
+		size_t *	a_pos
+			)
+{
+uint16_t	l_port;
+int		l_sts;
+
+	if ( 1 & (l_sts = $SCAN_FAO("!UW{1,65535}", a_txt, a_len, a_pos, $U16(&l_port))) )
+		*a_port = l_port;
+
+	return	l_sts;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
 **	Start serving the counters over Modbus/TCP: bind and listen here, so
 **	that a wrong address or a port in use is said at once, then start the
 **	thread with every signal blocked - the signals are the protocol
@@ -575,8 +617,8 @@ char		l_host [64], l_port [8];
 const char	*l_colon;
 sigset_t	l_all, l_old;
 int		l_on = 1, l_rc;
-unsigned long	l_num;
-char		*l_end;
+uint16_t	l_num;
+size_t		l_pos;
 
 	for ( int i = 0; i < MH$K_MB_CLIENTS; i++ )
 		s_cli[i].fd = -1;
@@ -600,13 +642,14 @@ char		*l_end;
 		}
 	else	l_colon = a_spec;
 
-	l_num = strtoul(l_colon, &l_end, 10);
+	if ( !(1 & (l_rc = mh$mbus_port(l_colon, strlen(l_colon), &l_num, &l_pos))) )
+		{
+		mh$scanerr("MODBUS", a_spec, (size_t) (l_colon - a_spec) + l_pos, l_rc);
 
-	if ( *l_end || !l_num || (l_num > 65535) )
 		return	$MHMSG(MH$_IVPARAM, a_spec, "MODBUS", "[address:]port is expected");
+		}
 
-	memcpy(l_port, l_colon, (size_t) (l_end - l_colon));
-	l_port[l_end - l_colon] = '\0';
+	snprintf(l_port, sizeof(l_port), "%u", (unsigned) l_num);
 
 	if ( (l_rc = getaddrinfo(l_host[0] ? l_host : NULL, l_port, &l_hints, &l_ai)) || !l_ai )
 		return	$MHMSG(MH$_IVPARAM, a_spec, "MODBUS", "[address:]port is expected");

@@ -29,7 +29,7 @@ and manuals in the manner of OpenVMS.
   and the counters as the MONITOR utility of OpenVMS does; `/RECORD` writes T4 style CSV for
   TLViz, `mscphub-t4.service` records every minute. `/MODBUS=port` serves the counters over
   Modbus/TCP.
-- Version: X.01-25ECO03.
+- Version: X.01-25ECO04.
 
 Small: no database, no interpreter, no framework - the server is about 300 KB and runs in a few
 megabytes, so the hub of a home VMScluster can be a Raspberry Pi or a NaPi-C board (RK3308,
@@ -45,7 +45,8 @@ disk, so no OpenVMS boot node is needed.
 
 ## Build and install
 
-Requires the StarLet package (1.6 or later) and liburing (`apt install
+Requires the StarLet package (1.9.1 or later: the parameters are read by its
+`$SCAN_FAO`) and liburing (`apt install
 liburing-dev`); the disk I/O is io_uring only, so a Linux kernel of the last five
 years (5.10 or later). The HELP package is optional; with it, `/HELP` reads the
 help library.

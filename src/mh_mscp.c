@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHMSCP"
-#define	__IDENT__	"X01-22"
-#define	__REV__		"1.22.0"
+#define	__IDENT__	"X.01-22ECO01"
+#define	__REV__		"1.22.1"
 
 /*
 **++
@@ -85,6 +85,15 @@
 **		25-NOV-2026	RRL	X01-22 : the walk of GET UNIT STATUS + NEXT UNIT gives a satellite of
 **						/SATELLITEn its system disk first (an SMP satellite crashed
 **						MSCPCLASS when its boot device was not the first unit).
+**		29-NOV-2026	RRL	X.01-22ECO01 : /UNITn read by the $SCAN_FAO of StarLet 1.9.1, no atoi():
+**					- the number of the name DKcnnnn by "!UW{0,9999}" (mh$mscp_name)
+**					  and the number of MEDIA= by "!UB{0,127}" (mh$mscp_media): the
+**					  same language as before;
+**					- SECTOR= by "!UW{512,4096}" (mh$mscp_sector): atoi() wrapped an
+**					  overlong number (SECTOR=4294971392 was 4096) and took 0 as no
+**					  SECTOR; both are refused now, and a SECTOR= that is not a
+**					  number gets the message of SECTOR, not that of the options;
+**					- the column of a refused field goes to the log (mh$scanerr).
 **
 **--
 */
@@ -147,36 +156,107 @@ static	const MH$OPDEF	s_opdef [MSCP$K_OP_MAX] = {
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
+**	Take the name of a unit, DKcnnnn: the letters D K, the controller
+**	letter A ... Z, a decimal number 0 ... 9999 of 1 to 4 digits.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_txt		The name, upper case, no terminating zero needed
+**	a_len		Its length
+**	a_num		Output: the number
+**	a_pos		Output: where the scan stopped; may be NULL
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS; a FAO$K_* condition value - not such a name.
+**--
+*/
+int	mh$mscp_name	(
+	const	char *		a_txt,
+		size_t		a_len,
+		unsigned *	a_num,
+		size_t *	a_pos
+			)
+{
+uint16_t	l_num;
+size_t		l_pos = 0;
+int		l_sts;
+
+	if ( a_pos )
+		*a_pos = 0;
+
+	if ( (a_len < 4) || (a_len > 7) )
+		return	FAO$K_BADFLD;
+
+	if ( memcmp(a_txt, "DK", 2) || (a_txt[2] < 'A') || (a_txt[2] > 'Z') )
+		return	FAO$K_NOMATCH;
+
+	l_sts = $SCAN_FAO("!UW{0,9999}", a_txt + 3, a_len - 3, &l_pos, $U16(&l_num));
+
+	if ( a_pos )
+		*a_pos = 3 + l_pos;
+
+	if ( !(1 & l_sts) )
+		return	l_sts;
+
+	*a_num = l_num;
+
+	return	STS$K_SUCCESS;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
 **	MEDIA_ID of a medium named like RZ29 or RRD42 for a unit named DKcnnnn:
 **	D0 D1 - the first two letters of the unit name, then the two or
-**	three letters and the number of the medium.
+**	three letters and the number of the medium, 0 ... 127 of 1 to 3
+**	digits.
 **
 **  FORMAL PARAMETERS:
 **
 **	a_unit		The unit name, ASCIZ, upper case
-**	a_media		The name of the medium, ASCIZ, upper case
+**	a_media		The name of the medium, upper case, no terminating zero
+**			needed
+**	a_len		Its length
 **	a_id		Output: MEDIA_ID
+**	a_pos		Output: where the scan stopped; may be NULL
 **
 **  RETURN VALUE:
-**	STS$K_SUCCESS; STS$K_ERROR - not 2 or 3 letters and 0 ... 127.
+**	STS$K_SUCCESS; a FAO$K_* condition value - not 2 or 3 letters and
+**	0 ... 127.
 **--
 */
-static	int	s_mh$mscp_media	(
+int	mh$mscp_media	(
 	const	char *		a_unit,
 	const	char *		a_media,
-		uint32_t *	a_id
+		size_t		a_len,
+		uint32_t *	a_id,
+		size_t *	a_pos
 			)
 {
-unsigned	l_nlet, l_num, l_ndig;
+size_t		l_nlet, l_pos = 0;
+uint8_t		l_num;
 uint32_t	l_id;
+int		l_sts;
 
-	for ( l_nlet = 0; (a_media[l_nlet] >= 'A') && (a_media[l_nlet] <= 'Z'); l_nlet++ )
+	for ( l_nlet = 0; (l_nlet < a_len) && (a_media[l_nlet] >= 'A') && (a_media[l_nlet] <= 'Z'); l_nlet++ )
 		;
 
-	l_ndig = (unsigned) strspn(a_media + l_nlet, "0123456789");
+	if ( a_pos )
+		*a_pos = l_nlet;
 
-	if ( (l_nlet < 2) || (l_nlet > 3) || !l_ndig || (l_ndig > 3) || a_media[l_nlet + l_ndig] || ((l_num = (unsigned) atoi(a_media + l_nlet)) > 127) )
-		return	STS$K_ERROR;
+	if ( (l_nlet < 2) || (l_nlet > 3) || (a_len - l_nlet < 1) || (a_len - l_nlet > 3) )
+		return	FAO$K_BADFLD;
+
+	l_sts = $SCAN_FAO("!UB{0,127}", a_media + l_nlet, a_len - l_nlet, &l_pos, $U8(&l_num));
+
+	if ( a_pos )
+		*a_pos = l_nlet + l_pos;
+
+	if ( !(1 & l_sts) )
+		return	l_sts;
 
 	l_id = ((uint32_t) (a_unit[0] - '@') << 27) | ((uint32_t) (a_unit[1] - '@') << 22) | ((uint32_t) (a_media[0] - '@') << 17)
 		| ((uint32_t) (a_media[1] - '@') << 12) | l_num;
@@ -185,6 +265,53 @@ uint32_t	l_id;
 		l_id |= (uint32_t) (a_media[2] - '@') << 7;
 
 	*a_id = l_id;
+
+	return	STS$K_SUCCESS;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Take the value of SECTOR= of /UNITn: 512, 1024, 2048 or 4096, a
+**	whole decimal number.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_txt		The value, no terminating zero needed
+**	a_len		Its length
+**	a_ssz		Output: the octets of a sector
+**	a_pos		Output: where the scan stopped; may be NULL
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS; a FAO$K_* condition value - not one of the sizes
+**	(FAO$K_RANGE - a number, but not a power of 2 of the range).
+**--
+*/
+int	mh$mscp_sector	(
+	const	char *		a_txt,
+		size_t		a_len,
+		unsigned *	a_ssz,
+		size_t *	a_pos
+			)
+{
+uint16_t	l_ssz;
+int		l_sts;
+
+	if ( !(1 & (l_sts = $SCAN_FAO("!UW{512,4096}", a_txt, a_len, a_pos, $U16(&l_ssz)))) )
+		return	l_sts;
+
+	if ( l_ssz & (l_ssz - 1) )
+		{
+		if ( a_pos )
+			*a_pos = 0;
+
+		return	FAO$K_RANGE;
+		}
+
+	*a_ssz = l_ssz;
 
 	return	STS$K_SUCCESS;
 }
@@ -225,6 +352,7 @@ MH$UNIT		*l_unit;
 char		l_spec [ASC$K_SZ + 1], *l_path, *l_opt, *l_next, l_what [16], l_kind [64], l_media [8], l_dvname [16];
 unsigned	l_num, l_len, l_ssz;
 uint64_t	l_size;
+size_t		l_pos;
 int		l_status, l_ro;
 
 	a_port->alloclass = (uint8_t) a_cfg->alloclass;
@@ -281,9 +409,12 @@ int		l_status, l_ro;
 		**  those of the medium - another pair would be MEDOFL at the
 		**  client
 		*/
-		if ( (strlen(l_spec) < 4) || (strlen(l_spec) > 7) || memcmp(l_spec, "DK", 2) || (l_spec[2] < 'A') || (l_spec[2] > 'Z')
-			|| (strspn(l_spec + 3, "0123456789") != strlen(l_spec + 3)) || ((l_num = (unsigned) atoi(l_spec + 3)) > 9999) )
+		if ( !(1 & (l_status = mh$mscp_name(l_spec, strlen(l_spec), &l_num, &l_pos))) )
+			{
+			mh$scanerr(l_what, l_spec, l_pos, l_status);
+
 			return	$MHMSG(MH$_IVPARAM, l_spec, l_what, "a name DKcnnnn (c - A ... Z, nnnn - 0 ... 9999) is expected");
+			}
 
 		for ( unsigned j = 0; j < a_port->nunit; j++ )
 			{
@@ -313,19 +444,27 @@ int		l_status, l_ro;
 				l_ro = 1;
 			else if ( !strncmp(l_opt, "MEDIA=", 6) && (strlen(l_opt + 6) < sizeof(l_media)) )
 				strcpy(l_media, l_opt + 6);
-			else if ( !strncmp(l_opt, "SECTOR=", 7) && (strspn(l_opt + 7, "0123456789") == strlen(l_opt + 7)) && l_opt[7] )
-				l_ssz = (unsigned) atoi(l_opt + 7);
+			else if ( !strncmp(l_opt, "SECTOR=", 7) )
+				{
+				if ( !(1 & (l_status = mh$mscp_sector(l_opt + 7, strlen(l_opt + 7), &l_ssz, &l_pos))) )
+					{
+					mh$scanerr(l_what, l_opt, l_pos + 7, l_status);
+
+					return	$MHMSG(MH$_IVPARAM, l_opt, l_what, "a SECTOR of 512, 1024, 2048 or 4096 is expected");
+					}
+				}
 			else	return	$MHMSG(MH$_IVPARAM, l_opt, l_what, "RO, MEDIA=medium or SECTOR=octets is expected after the path");
 			}
 
 		if ( !l_media[0] )
 			strcpy(l_media, l_ro ? "RRD42" : "RZ29");
 
-		if ( !(1 & s_mh$mscp_media(l_spec, l_media, &l_unit->media)) )
-			return	$MHMSG(MH$_IVPARAM, l_media, l_what, "a medium of 2 or 3 letters and 0 ... 127 is expected: RZ29, RRD42");
+		if ( !(1 & (l_status = mh$mscp_media(l_spec, l_media, strlen(l_media), &l_unit->media, &l_pos))) )
+			{
+			mh$scanerr(l_what, l_media, l_pos, l_status);
 
-		if ( l_ssz && ((l_ssz < 512) || (l_ssz > 4096) || (l_ssz & (l_ssz - 1))) )
-			return	$MHMSG(MH$_IVPARAM, "SECTOR", l_what, "a SECTOR of 512, 1024, 2048 or 4096 is expected");
+			return	$MHMSG(MH$_IVPARAM, l_media, l_what, "a medium of 2 or 3 letters and 0 ... 127 is expected: RZ29, RRD42");
+			}
 
 		if ( !(1 & (l_status = mh$bk_open(&l_unit->dev, l_path, l_ro, l_ssz, &l_size))) )
 			return	l_status;

@@ -890,7 +890,12 @@ illegal value 'value' of /'name': 'what is expected'
 Severity: fatal.
 
 Explanation: A qualifier has a wrong value. The message says what is
-expected. The server stops.
+expected. In the values of /UNITn, /SATELLITEn, /IPADDRESS, /GATEWAY,
+/MODBUS and /ENDING of MHMON a number must be a whole decimal number in
+its range, with nothing before or after it (no blank, no sign, no "0x"); an octet of an
+IPv4 address has no leading zero (192.168.42.5, not 192.168.042.005).
+For such a value a line before the message tells the column where the
+value went wrong. The server stops.
 
 User Action: Correct the value.
 

@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHMOP"
-#define	__IDENT__	"X.01-25ECO01"
-#define	__REV__		"1.25.1"
+#define	__IDENT__	"X.01-25ECO02"
+#define	__REV__		"1.25.2"
 
 /*
 **++
@@ -63,6 +63,15 @@
 **					console either (it sends nothing at all).
 **		26-NOV-2026	RRL	X.01-25ECO01 : the end of a load holds the HELLO of the server
 **					till the SOLICIT_SRV of the satellite (MHCC).
+**		29-NOV-2026	RRL	X.01-25ECO02 : /SATELLITEn read by the $SCAN_FAO of StarLet 1.9.1:
+**					- the MAC by "!%M" (mh$mop_mac): one separator throughout,
+**					  "08-00:2B-..." is refused now;
+**					- IP= by "!%I" (mh$mop_ip, was sscanf("%3u.%3u.%3u.%3u%c")):
+**					  an octet with a leading zero ("010", octal to inet_aton) is
+**					  refused now, it was read as decimal;
+**					- SIZE= by "SIZE=!UW{246,1482}" (mh$mop_size, was strtol(),
+**					  which took a blank and a '+' before the number);
+**					- the column of a refused field goes to the log (mh$scanerr).
 **
 **--
 */
@@ -166,41 +175,39 @@ static	const struct {
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
-**	Take a MAC address: six pairs of hexadecimal digits, by - or :.
+**	Take a MAC address: six pairs of hexadecimal digits, either case, by
+**	- or by :, the same separator throughout ("!%M").
 **
 **  FORMAL PARAMETERS:
 **
-**	a_str		The text
+**	a_txt		The text, no terminating zero needed
 **	a_len		Its length
-**	a_mac		Output: the address
+**	a_mac		Output: the address, not changed if the text is refused
+**	a_pos		Output: where the scan stopped; may be NULL
 **
 **  RETURN VALUE:
-**	STS$K_SUCCESS; STS$K_ERROR - not a MAC address.
+**	STS$K_SUCCESS; a FAO$K_* condition value - not a MAC address.
 **--
 */
-static	int	s_mh$mop_mac	(
-	const	char *		a_str,
-		unsigned	a_len,
-		uint8_t *	a_mac
+int	mh$mop_mac	(
+	const	char *		a_txt,
+		size_t		a_len,
+		uint8_t *	a_mac,
+		size_t *	a_pos
 			)
 {
-char	l_hex [2 * NISCA$K_SZ_MAC];
+uint8_t	l_mac [NISCA$K_SZ_MAC];
+int	l_sts;
 
-	if ( a_len != 3 * NISCA$K_SZ_MAC - 1 )
-		return	STS$K_ERROR;
+	/*
+	**  The scanner writes a field before it sees what follows: the output
+	**  is set only when the whole text is a MAC address
+	*/
+	if ( 1 & (l_sts = $SCAN_FAO("!%M", a_txt, a_len, a_pos, $U8(l_mac))) )
+		memcpy(a_mac, l_mac, sizeof(l_mac));
 
-	for ( unsigned i = 0; i < NISCA$K_SZ_MAC; i++ )
-		{
-		if ( (i < NISCA$K_SZ_MAC - 1) && (a_str[3 * i + 2] != '-') && (a_str[3 * i + 2] != ':') )
-			return	STS$K_ERROR;
-
-		l_hex[2 * i]	 = a_str[3 * i];
-		l_hex[2 * i + 1] = a_str[3 * i + 1];
-		}
-
-	return	mh$hex2bin(l_hex, sizeof(l_hex), a_mac, NISCA$K_SZ_MAC);
+	return	l_sts;
 }
-
 
 
 
@@ -208,36 +215,84 @@ char	l_hex [2 * NISCA$K_SZ_MAC];
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
-**	Take the IPv4 address of IP=: a.b.c.d.
+**	Take the IPv4 address of IP=: a.b.c.d, each octet 0 - 255 of 1 to 3
+**	digits and no leading zero ("!%I"); 0.0.0.0 is no address.
 **
 **  FORMAL PARAMETERS:
 **
-**	a_str		The text, ASCIZ
+**	a_txt		The text, no terminating zero needed
+**	a_len		Its length
 **	a_ip		Output: the address, host order
+**	a_pos		Output: where the scan stopped; may be NULL
 **
 **  RETURN VALUE:
-**	STS$K_SUCCESS; STS$K_ERROR - not an address.
+**	STS$K_SUCCESS; a FAO$K_* condition value - not an address;
+**	FAO$K_RANGE - 0.0.0.0.
 **--
 */
-static	int	s_mh$mop_ip	(
-	const	char *		a_str,
-		uint32_t *	a_ip
+int	mh$mop_ip	(
+	const	char *		a_txt,
+		size_t		a_len,
+		uint32_t *	a_ip,
+		size_t *	a_pos
 			)
 {
-unsigned	l_b [4];
-char		l_c;
+uint8_t	l_b [4];
+int	l_sts;
 
-	if ( (strspn(a_str, "0123456789.") != strlen(a_str)) || (4 != sscanf(a_str, "%3u.%3u.%3u.%3u%c", &l_b[0], &l_b[1], &l_b[2], &l_b[3], &l_c))
-		|| (a_str[0] == '.') )
-		return	STS$K_ERROR;
+	if ( !(1 & (l_sts = $SCAN_FAO("!%I", a_txt, a_len, a_pos, $U8(l_b)))) )
+		return	l_sts;
 
-	for ( unsigned i = 0; i < 4; i++ )
-		if ( l_b[i] > 255 )
-			return	STS$K_ERROR;
+	if ( !(l_b[0] | l_b[1] | l_b[2] | l_b[3]) )
+		{
+		if ( a_pos )
+			*a_pos = 0;
 
-	*a_ip = (l_b[0] << 24) | (l_b[1] << 16) | (l_b[2] << 8) | l_b[3];
+		return	FAO$K_RANGE;
+		}
 
-	return	*a_ip ? STS$K_SUCCESS : STS$K_ERROR;
+	*a_ip = ((uint32_t) l_b[0] << 24) | ((uint32_t) l_b[1] << 16) | ((uint32_t) l_b[2] << 8) | l_b[3];
+
+	return	STS$K_SUCCESS;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Take SIZE=n of /SATELLITEn: the octets of the image in a MEMORY LOAD,
+**	MH$K_MOP_MINSIZE ... MH$K_MOP_DEFSIZE, a whole decimal number; the
+**	keyword in either case.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_txt		The text, "SIZE=1000", no terminating zero needed
+**	a_len		Its length
+**	a_size		Output: the octets
+**	a_pos		Output: where the scan stopped; may be NULL
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS; a FAO$K_* condition value - not SIZE=n of the range.
+**--
+*/
+int	mh$mop_size	(
+	const	char *		a_txt,
+		size_t		a_len,
+		unsigned *	a_size,
+		size_t *	a_pos
+			)
+{
+uint16_t	l_size;
+int		l_sts;
+
+	if ( !(1 & (l_sts = $SCAN_FAO("SIZE=!UW{#,#}", a_txt, a_len, a_pos, MH$K_MOP_MINSIZE, MH$K_MOP_DEFSIZE, $U16(&l_size)))) )
+		return	l_sts;
+
+	*a_size = l_size;
+
+	return	STS$K_SUCCESS;
 }
 
 
@@ -275,7 +330,8 @@ int	mh$mop_init	(
 char		l_spec [ASC$K_SZ + 1], l_what [16], l_mac [3 * NISCA$K_SZ_MAC], *l_f [4], *l_p;
 unsigned	l_nf, l_len;
 MH$MOPSAT	*l_sat;
-long		l_size;
+size_t		l_pos;
+int		l_sts;
 
 	memcpy(s_hubname, $ASCPTR(&a_cfg->node), $ASCLEN(&a_cfg->node));
 	s_hubname[$ASCLEN(&a_cfg->node)] = '\0';
@@ -315,7 +371,10 @@ long		l_size;
 		l_sat = &a_port->sats[a_port->nsat];
 		memset(l_sat, 0, sizeof(*l_sat));
 
-		if ( !(1 & s_mh$mop_mac(l_f[0], (unsigned) strlen(l_f[0]), l_sat->mac)) || (l_sat->mac[0] & 1) )
+		if ( !(1 & (l_sts = mh$mop_mac(l_f[0], strlen(l_f[0]), l_sat->mac, &l_pos))) )
+			mh$scanerr(l_what, l_f[0], l_pos, l_sts);
+
+		if ( !(1 & l_sts) || (l_sat->mac[0] & 1) )
 			return	$MHMSG(MH$_IVPARAM, l_f[0], l_what, "the MAC address of an adapter, 08-00-2B-E5-43-01, is expected");
 
 		for ( unsigned j = 0; j < a_port->nsat; j++ )
@@ -365,16 +424,21 @@ long		l_size;
 			**  An I64 satellite: MHTFTP checks the address against
 			**  /IPADDRESS and tells it
 			*/
-			if ( !(1 & s_mh$mop_ip(l_f[3] + 3, &l_sat->ip)) )
+			if ( !(1 & (l_sts = mh$mop_ip(l_f[3] + 3, strlen(l_f[3] + 3), &l_sat->ip, &l_pos))) )
+				{
+				mh$scanerr(l_what, l_f[3], l_pos + 3, l_sts);
+
 				return	$MHMSG(MH$_IVPARAM, l_f[3], l_what, "IP=a.b.c.d, the address of the satellite, is expected");
+				}
 			}
 		else if ( l_nf > 3 )
 			{
-			if ( strncasecmp(l_f[3], "SIZE=", 5) || ((l_size = strtol(l_f[3] + 5, &l_p, 10)), *l_p)
-				|| (l_size < MH$K_MOP_MINSIZE) || (l_size > MH$K_MOP_DEFSIZE) )
-				return	$MHMSG(MH$_IVPARAM, l_f[3], l_what, "SIZE=246 - 1482 or IP=a.b.c.d is expected");
+			if ( !(1 & (l_sts = mh$mop_size(l_f[3], strlen(l_f[3]), &l_sat->size, &l_pos))) )
+				{
+				mh$scanerr(l_what, l_f[3], l_pos, l_sts);
 
-			l_sat->size = (unsigned) l_size;
+				return	$MHMSG(MH$_IVPARAM, l_f[3], l_what, "SIZE=246 - 1482 or IP=a.b.c.d is expected");
+				}
 			}
 
 		mh$mac2str(l_sat->mac, l_mac, sizeof(l_mac));

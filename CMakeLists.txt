@@ -36,6 +36,10 @@
 #					older Xaa-bb[ECOc] as it was.
 #		24-NOV-2026	CLD	X.01-25 : MHTFTP, the BOOTP and TFTP server of the I64
 #					satellites.
+#		29-NOV-2026	RRL	X.01-25ECO04 : StarLet 1.9.1 or later: the texts of the
+#					parameters are read by its $SCAN_FAO (new in 1.9.0; 1.9.1
+#					passes the parameters of the FAO macros through uintptr_t,
+#					with no cast warnings on a 32-bit target under MH_STRICT).
 #
 #---
 
@@ -149,7 +153,7 @@ if ( MH_STRICT )
 	target_compile_options(mh_options INTERFACE -Werror)
 endif()
 
-find_package(StarLet 1.6 REQUIRED CONFIG)
+find_package(StarLet 1.9.1 REQUIRED CONFIG)
 
 message(STATUS "MSCPHUB: StarLet ${StarLet_VERSION} from ${StarLet_DIR}")
 

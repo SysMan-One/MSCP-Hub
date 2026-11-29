@@ -74,6 +74,12 @@
 **					attributes and the access of a file of MHODS; SATIPCFG,
 **					IPCFG, BOOTP, TFTPLOAD, TFTPFAIL, TFTPSTATS.
 **		26-NOV-2026	RRL	X.01-25ECO03 : MH$MOPSAT: HOLDHELLO; MH$K_HOLD_HELLO.
+**		29-NOV-2026	RRL	X.01-25ECO04 : the parsers of the texts, by the $SCAN_FAO of
+**					StarLet 1.9.1, out of their modules so that T_SCAN reaches
+**					them: mh$hms, mh$scanerr (MHUTL), mh$mop_mac, mh$mop_ip,
+**					mh$mop_size (MHMOP), mh$mscp_name, mh$mscp_media,
+**					mh$mscp_sector (MHMSCP), mh$tftp_ipaddr, mh$tftp_optval
+**					(MHTFTP), mh$mbus_port (MHMBUS).
 **
 **--
 */
@@ -1077,6 +1083,8 @@ int	mh$tz_set	(const char *a_spec);
 int	mh$tz_name	(char *a_buf, unsigned a_bufsz);
 int	mh$unix2vms	(int64_t a_sec, int64_t a_nsec, uint64_t *a_vmstime);
 int	mh$hex2bin	(const char *a_hex, unsigned a_hexlen, uint8_t *a_bin, unsigned a_binsz);
+int	mh$hms		(const char *a_txt, size_t a_len, uint8_t *a_hh, uint8_t *a_mm, uint8_t *a_ss, size_t *a_pos);
+int	mh$scanerr	(const char *a_what, const char *a_txt, size_t a_pos, int a_sts);
 int	mh$mac2str	(const uint8_t *a_mac, char *a_out, unsigned a_outsz);
 uint64_t mh$now_ns	(void);
 
@@ -1095,6 +1103,7 @@ int	mh$stat_close	(void);
 int	mh$mbus_start	(const char *a_spec);
 int	mh$mbus_stop	(void);
 int	mh$mbus_answer	(uint8_t *a_pdu, unsigned a_len, unsigned *a_rlen);
+int	mh$mbus_port	(const char *a_txt, size_t a_len, uint16_t *a_port, size_t *a_pos);
 
 /*
 **  MHHLP.C
@@ -1123,6 +1132,9 @@ int	mh$mop_init	(MH$PORT *a_port, const MH$CFG *a_cfg);
 int	mh$mop_input	(MH$PORT *a_port, unsigned a_fmt, const uint8_t *a_frame, unsigned a_len);
 int	mh$mop_tick	(MH$PORT *a_port);
 int	mh$mop_stats	(MH$PORT *a_port);
+int	mh$mop_mac	(const char *a_txt, size_t a_len, uint8_t *a_mac, size_t *a_pos);
+int	mh$mop_ip	(const char *a_txt, size_t a_len, uint32_t *a_ip, size_t *a_pos);
+int	mh$mop_size	(const char *a_txt, size_t a_len, unsigned *a_size, size_t *a_pos);
 
 /*
 **  MHTFTP.C
@@ -1131,6 +1143,8 @@ int	mh$tftp_init	(MH$PORT *a_port, const MH$CFG *a_cfg);
 int	mh$tftp_input	(MH$PORT *a_port, unsigned a_sock, const uint8_t *a_frame, unsigned a_len);
 int	mh$tftp_tick	(MH$PORT *a_port);
 int	mh$tftp_stats	(MH$PORT *a_port);
+int	mh$tftp_ipaddr	(const char *a_txt, size_t a_len, uint32_t *a_addr, int *a_plen, size_t *a_pos);
+int	mh$tftp_optval	(const char *a_txt, size_t a_len, uint64_t *a_val, size_t *a_pos);
 
 /*
 **  MHCC.C
@@ -1192,6 +1206,9 @@ int	mh$mscp_init	(MH$PORT *a_port, const MH$CFG *a_cfg);
 int	mh$mscp_connect	(MH$PORT *a_port, MH$NODE *a_node, MH$CDT *a_cdt);
 int	mh$mscp_disconnect (MH$PORT *a_port, MH$NODE *a_node, MH$CDT *a_cdt);
 int	mh$mscp_stats	(MH$PORT *a_port);
+int	mh$mscp_name	(const char *a_txt, size_t a_len, unsigned *a_num, size_t *a_pos);
+int	mh$mscp_media	(const char *a_unit, const char *a_media, size_t a_len, uint32_t *a_id, size_t *a_pos);
+int	mh$mscp_sector	(const char *a_txt, size_t a_len, unsigned *a_ssz, size_t *a_pos);
 int	mh$mscp_check_service (const MH$PORT *a_port, const uint8_t *a_svc, unsigned *a_unit);
 const char *mh$mscp_opname (const MH$HRB *a_hrb);
 int	mh$mscp_input	(MH$PORT *a_port, MH$NODE *a_node, MH$CDT *a_cdt, const uint8_t *a_cmd, unsigned a_len);

@@ -21,6 +21,8 @@
 #		25-OCT-2026	RRL	X01-22 : the reader of Files-11, T_ODS; the MOP server, T_MOP.
 #		26-OCT-2026	RRL	X01-23 : a node of two adapters, T_MCHAN.
 #		24-NOV-2026	CLD	X.01-25 : the BOOTP and TFTP server, T_TFTP.
+#		29-NOV-2026	RRL	X.01-25ECO04 : the parsers of $SCAN_FAO against the code they
+#					replaced, T_SCAN.
 #
 #---
 
@@ -71,6 +73,12 @@ add_executable(t_tftp t_tftp.c)
 target_link_libraries(t_tftp PRIVATE mhcore)
 
 add_test(NAME tftp COMMAND t_tftp)
+
+add_executable(t_scan t_scan.c)
+
+target_link_libraries(t_scan PRIVATE mhcore)
+
+add_test(NAME scan COMMAND t_scan)
 
 add_executable(t_blk t_blk.c)
 

@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHUTL"
-#define	__IDENT__	"X.01-25"
-#define	__REV__		"1.25.0"
+#define	__IDENT__	"X.01-25ECO01"
+#define	__REV__		"1.25.1"
 
 /*
 **++
@@ -40,6 +40,13 @@
 **		25-OCT-2026	RRL	X01-21 : SOLICIT.
 **		25-OCT-2026	RRL	X01-22 : SATCFG, MOPVOL, MOPLOAD, MOPFAIL, MOPSTATS.
 **		24-NOV-2026	CLD	X.01-25 : SATIPCFG, IPCFG, BOOTP, TFTPLOAD, TFTPFAIL, TFTPSTATS.
+**		29-NOV-2026	RRL	X.01-25ECO01 : the digits are read by the $SCAN_FAO of StarLet
+**					1.9.1: mh$hex2bin() by "!2XB[#]" (s_mh$xdigit() is gone, the
+**					language is the same); mh$hms(), the hh:mm[:ss] of /ENDING of
+**					MHMON (was sscanf() there); mh$scanerr(), the column of a
+**					refused text to the log.  mh$hex2bin scans into a local
+**					area, copies it on success and clears it (explicit_bzero:
+**					/AUTHORIZE is the password hash of the cluster).
 **
 **--
 */
@@ -47,6 +54,7 @@
 #include	<time.h>
 #include	<errno.h>
 #include	<unistd.h>
+#include	<string.h>
 #include	<strings.h>
 #include	<stdio.h>
 #include	<stdlib.h>
@@ -368,29 +376,117 @@ int64_t		l_off = s_tzoff;
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
-**	The value of one hexadecimal digit, either case.
+**	Convert a string of hexadecimal digits to octets, the first pair of
+**	digits giving the first octet.  The string must fill the area exactly.
 **
 **  FORMAL PARAMETERS:
 **
-**	a_chr		The character
-**	a_val		Output: 0 - 15
+**	a_hex		The digits
+**	a_hexlen	Their number
+**	a_bin		Output area
+**	a_binsz		Its size: a_hexlen must be twice that; up to
+**			SCAN$K_MAXRPT (256) octets
 **
 **  RETURN VALUE:
-**	STS$K_SUCCESS; STS$K_ERROR - not a hexadecimal digit.
+**	STS$K_SUCCESS; STS$K_ERROR - wrong length or a character that is
+**	not a hexadecimal digit; A_BIN is not changed then.
 **--
 */
-static	int	s_mh$xdigit	(
-		char		a_chr,
-		unsigned *	a_val
+int	mh$hex2bin	(
+	const	char *		a_hex,
+		unsigned	a_hexlen,
+		uint8_t *	a_bin,
+		unsigned	a_binsz
 			)
 {
-	if ( (a_chr >= '0') && (a_chr <= '9') )
-		*a_val = (unsigned) (a_chr - '0');
-	else if ( (a_chr >= 'A') && (a_chr <= 'F') )
-		*a_val = (unsigned) (a_chr - 'A' + 10);
-	else if ( (a_chr >= 'a') && (a_chr <= 'f') )
-		*a_val = (unsigned) (a_chr - 'a' + 10);
-	else	return	STS$K_ERROR;
+	/*
+	**  "!2XB[#]": a_binsz pairs of digits, either case, no "0x", nothing
+	**  after them; an [n] of the scanner is 1 ... SCAN$K_MAXRPT octets
+	*/
+	if ( a_hexlen != 2 * a_binsz )
+		return	STS$K_ERROR;
+
+	if ( !a_binsz )
+		return	STS$K_SUCCESS;
+
+	if ( a_binsz > SCAN$K_MAXRPT )
+		return	STS$K_ERROR;
+
+	/*
+	**  Into a local area first: the scanner may store some octets before it
+	**  meets a bad digit, and A_BIN must not change then.  The area is
+	**  cleared on either way out: /AUTHORIZE is the password hash of the
+	**  cluster, and its caller clears its own copy (MSCPHUB) - one left on
+	**  the stack here would undo that
+	*/
+	{
+	uint8_t	l_bin [SCAN$K_MAXRPT];
+	int	l_ok;
+
+	if ( (l_ok = 1 & $SCAN_FAO("!2XB[#]", a_hex, a_hexlen, NULL, a_binsz, $U8(l_bin))) )
+		memcpy(a_bin, l_bin, a_binsz);
+
+	explicit_bzero(l_bin, a_binsz);
+
+	return	l_ok ? STS$K_SUCCESS : STS$K_ERROR;
+	}
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Take a time of day, hh:mm or hh:mm:ss (/ENDING of MHMON): the fields
+**	are whole decimal numbers, hh 0 - 23, mm and ss 0 - 59, nothing
+**	before or after them.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_txt		The text, no terminating zero needed
+**	a_len		Its length
+**	a_hh, a_mm, a_ss Output: the hour, the minute, the second (0 when
+**			the text has none)
+**	a_pos		Output: where the scan stopped (the column is it + 1);
+**			may be NULL
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS; a FAO$K_* condition value of $SCAN_FAO - not a time.
+**--
+*/
+int	mh$hms	(
+	const	char *		a_txt,
+		size_t		a_len,
+		uint8_t *	a_hh,
+		uint8_t *	a_mm,
+		uint8_t *	a_ss,
+		size_t *	a_pos
+			)
+{
+size_t	l_pos = 0, l_pos2 = 0;
+uint8_t	l_hh = 0, l_mm = 0, l_ss = 0;
+int	l_sts;
+
+	/*
+	**  No optional groups in the scanner: hh:mm, then the rest, if any,
+	**  must be :ss
+	*/
+	if ( (1 & (l_sts = $SCAN_FAO("!UB{0,23}:!UB{0,59}!+", a_txt, a_len, &l_pos, $U8(&l_hh), $U8(&l_mm)))) && (l_pos < a_len) )
+		{
+		l_sts = $SCAN_FAO(":!UB{0,59}", a_txt + l_pos, a_len - l_pos, &l_pos2, $U8(&l_ss));
+		l_pos += l_pos2;
+		}
+
+	if ( a_pos )
+		*a_pos = l_pos;
+
+	if ( !(1 & l_sts) )
+		return	l_sts;
+
+	*a_hh = l_hh;
+	*a_mm = l_mm;
+	*a_ss = l_ss;
 
 	return	STS$K_SUCCESS;
 }
@@ -401,42 +497,30 @@ static	int	s_mh$xdigit	(
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
-**	Convert a string of hexadecimal digits to octets, the first pair of
-**	digits giving the first octet.  The string must fill the area exactly.
+**	Tell the log where $SCAN_FAO refused a text, before the caller
+**	signals what it expected (MH$_IVPARAM): the column and the status.
 **
 **  FORMAL PARAMETERS:
 **
-**	a_hex		The digits
-**	a_hexlen	Their number
-**	a_bin		Output area
-**	a_binsz		Its size: a_hexlen must be twice that
+**	a_what		The parameter, e.g. "UNIT0" (no slash), ASCIZ
+**	a_txt		The text, ASCIZ
+**	a_pos		Where the scan stopped, 0-based
+**	a_sts		The condition value of $SCAN_FAO
 **
 **  RETURN VALUE:
-**	STS$K_SUCCESS; STS$K_ERROR - wrong length or a character that is
-**	not a hexadecimal digit.
+**	A_STS.
 **--
 */
-int	mh$hex2bin	(
-	const	char *		a_hex,
-		unsigned	a_hexlen,
-		uint8_t *	a_bin,
-		unsigned	a_binsz
+int	mh$scanerr	(
+	const	char *		a_what,
+	const	char *		a_txt,
+		size_t		a_pos,
+		int		a_sts
 			)
 {
-unsigned	l_hi, l_lo;
+	$LOG_FAO(STS$K_ERROR, "/!AZ \"!AZ\" refused at column !UL, status !XL", a_what, a_txt, (unsigned) a_pos + 1, a_sts);
 
-	if ( a_hexlen != 2 * a_binsz )
-		return	STS$K_ERROR;
-
-	for ( unsigned i = 0; i < a_binsz; i++ )
-		{
-		if ( !(1 & s_mh$xdigit(a_hex[2 * i], &l_hi)) || !(1 & s_mh$xdigit(a_hex[2 * i + 1], &l_lo)) )
-			return	STS$K_ERROR;
-
-		a_bin[i] = (uint8_t) ((l_hi << 4) | l_lo);
-		}
-
-	return	STS$K_SUCCESS;
+	return	a_sts;
 }
 
 

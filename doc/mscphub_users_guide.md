@@ -215,7 +215,7 @@ complete - for the enthusiast, the way we like it.
 
 * A Linux computer with a kernel of the last five years (5.10 or later; Debian 11 or later).
 * An Ethernet connection to the LAN of the OpenVMS nodes: the same switch, VLAN or bridge.
-* The StarLet package, version 1.6 or later, installed.
+* The StarLet package, version 1.9.1 or later, installed.
 * The packages `cmake`, `gcc`, `pkg-config` and `liburing-dev`.
 * Optionally the HELP package: with it, `/HELP` displays the whole help library.
 * root on Linux.

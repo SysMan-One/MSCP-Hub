@@ -1,6 +1,6 @@
 #define	__MODULE__	"MSCPHUB"
-#define	__IDENT__	"X.01-25ECO03"
-#define	__REV__		"1.25.3"
+#define	__IDENT__	"X.01-25ECO04"
+#define	__REV__		"1.25.4"
 
 /*
 **++
@@ -99,6 +99,12 @@
 **					its first SOLICIT_SRV (MHCC X.01-25ECO02, MHTFTP and MHMOP
 **					X.01-25ECO01): one that came just before the SOLICIT_SRV made
 **					the boot driver drop our VERF and ask again for ever.
+**		29-NOV-2026	RRL	X.01-25ECO04 : the texts of the parameters are read by the $SCAN_FAO
+**					of StarLet 1.9.1, not by sscanf/strtoul/atoi (MHUTL X.01-25ECO01,
+**					MHMOP and MHTFTP X.01-25ECO02, MHMSCP X.01-22ECO01, MHMBUS
+**					X.01-24ECO04, MHMON X.01-21ECO01): whole numbers in their
+**					ranges, nothing before or after them, no leading zero in an
+**					IPv4 octet; the column of a refused text goes to the log.
 **
 **--
 */

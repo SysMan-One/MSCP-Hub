@@ -137,9 +137,10 @@ leave the cluster.
 **Condition values, not error codes.** Every routine returns an OpenVMS condition value; the low bit
 is the success indicator. A failure is told apart by its identification, never by its text.
 
-**Someone else's library.** Logging, messages, the parsing of the command line, counted strings and
-the FAO engine come from the StarLet package; the help library comes from the HELP package. The
-server carries no general-purpose code of its own.
+**Someone else's library.** Logging, messages, the parsing of the command line, counted strings,
+the FAO engine and its counterpart `$SCAN_FAO`, which reads the numbers and the addresses of the
+parameters (no `sscanf`, `strtoul` or `atoi`), come from the StarLet package; the help library comes
+from the HELP package. The server carries no general-purpose code of its own.
 
 ## 1.4 What Is Deliberately Not Done
 
@@ -804,7 +805,7 @@ fields it does not know.
 
 | Package | Use |
 |---|---|
-| StarLet 1.6 or later | Messages, logging, the command line, counted strings, FAO |
+| StarLet 1.9.1 or later | Messages, logging, the command line, counted strings, FAO; `$SCAN_FAO`, the parser of the texts of the parameters |
 | liburing | The backend |
 | HELP (optional) | The help library and `/HELP` |
 | pandoc and XeLaTeX (optional) | The PDF of the manuals |
