@@ -80,6 +80,7 @@
 **					mh$mop_size (MHMOP), mh$mscp_name, mh$mscp_media,
 **					mh$mscp_sector (MHMSCP), mh$tftp_ipaddr, mh$tftp_optval
 **					(MHTFTP), mh$mbus_port (MHMBUS).
+**		29-NOV-2026	RRL	X.01-25ECO05 : mh$tr_close, mh$tr_closeall (MHTR).
 **
 **--
 */
@@ -1164,6 +1165,8 @@ unsigned mh$cc_bufsz	(const MH$PORT *a_port, const MH$NODE *a_owner);
 **  MHTR.C
 */
 int	mh$tr_open	(MH$PORT *a_port, MH$NODE *a_node);
+int	mh$tr_close	(MH$NODE *a_node);
+int	mh$tr_closeall	(MH$PORT *a_port);
 int	mh$tr_reset	(MH$PORT *a_port, MH$NODE *a_node);
 int	mh$tr_input	(MH$PORT *a_port, MH$NODE *a_node, const MH$NODE *a_chan, const uint8_t *a_tr, unsigned a_len);
 int	mh$tr_tick	(MH$PORT *a_port, MH$NODE *a_node);

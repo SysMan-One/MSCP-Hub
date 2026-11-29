@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_BLK"
-#define	__IDENT__	"X01-20"
-#define	__REV__		"1.20.0"
+#define	__IDENT__	"X01-20ECO1"
+#define	__REV__		"1.20.1"
 
 /*
 **++
@@ -35,6 +35,8 @@
 **		24-OCT-2026	RRL	X01-20 : jumbo frames: a circuit on an MTU of 9000, READ of 128 KB in 15 chunks,
 **						WRITE of 128 KB in 15, one of them out of order.
 **
+**		29-NOV-2026	RRL	X01-20ECO1 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
+**						is clean under LeakSanitizer (TheWorks 48-114).
 **--
 */
 
@@ -837,9 +839,7 @@ int		l_fd;
 	**  takes 8926 as well.  READ of 128 KB: 15 chunks, 14 x 8926 + 6108.
 	*/
 	mh$tr_reset(l_port, &l_port->nodes[0]);
-	free(l_vc->pool);
-	free(l_vc);
-	l_port->nodes[0].vc	= NULL;
+	mh$tr_close(&l_port->nodes[0]);
 	l_port->mtu		= 9000;
 	l_port->bufsz		= 9000 - NISCA$K_SZ_PAD - MH$K_LAN_OVHD;
 	l_port->nodes[0].lcl_chseq = 0;		/* The restart makes it 1 again: the frames of ALPHA1 are of channel 1	*/
@@ -976,6 +976,8 @@ int		l_fd;
 
 	unlink(l_img);
 	unlink(l_img2);
+
+	mh$tr_closeall(l_port);
 
 	printf("T_BLK: %d check(s), %d failed\n", s_checks, s_fails);
 

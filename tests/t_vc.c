@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_VC"
-#define	__IDENT__	"X01-21ECO1"
-#define	__REV__		"1.21.1"
+#define	__IDENT__	"X01-21ECO2"
+#define	__REV__		"1.21.2"
 
 /*
 **++
@@ -25,6 +25,8 @@
 **		24-OCT-2026	RRL	X01-20 : a circuit put back is put back with the data of its packets.
 **		25-OCT-2026	RRL	X01-21ECO1 : our ACK carries FLAG_EXT and LAST_ACCEPTED.
 **
+**		29-NOV-2026	RRL	X01-21ECO2 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
+**						is clean under LeakSanitizer (TheWorks 48-114).
 **--
 */
 
@@ -155,8 +157,7 @@ static	int	s_t$port	(
 {
 static	const uint8_t	s_mac [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x40, 0x02 };
 
-	if ( a_port->nnode && a_port->nodes[0].vc )
-		free(a_port->nodes[0].vc);
+	mh$tr_closeall(a_port);
 
 	memset(a_port, 0, sizeof(*a_port));
 
@@ -635,6 +636,10 @@ unsigned	l_n;
 		&& (nisca$get16(s_tx[0] + T$K_PAY + 1 + NISCA$K_PPD_MTYPE) == NISCA$K_PPD_HOSTSHUT)
 		&& (s_tx[1][T$K_TR] == 0xB1), "stop: HOSTSHUT datagram, LENGTH 2, then BYE");
 	$CHECK(l_node->vc->pbstate == MH$K_PB_CLOSED, "... and the path is closed");
+
+	mh$tr_closeall(l_port);
+	$CHECK((l_port->nnode == 1) && !l_port->nodes[0].vc, "MH$TR_CLOSEALL leaves no circuit");
+	mh$tr_closeall(l_port);
 
 	printf("T_VC: %d check(s), %d failed\n", s_checks, s_fails);
 

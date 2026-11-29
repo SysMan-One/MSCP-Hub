@@ -40,6 +40,7 @@
 #					parameters are read by its $SCAN_FAO (new in 1.9.0; 1.9.1
 #					passes the parameters of the FAO macros through uintptr_t,
 #					with no cast warnings on a 32-bit target under MH_STRICT).
+#		29-NOV-2026	RRL	X.01-25ECO05 : MHTR frees the circuits at the stop (TheWorks 48-114).
 #
 #---
 

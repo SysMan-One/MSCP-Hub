@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_BOOT"
-#define	__IDENT__	"X.01-25ECO03"
-#define	__REV__		"1.25.3"
+#define	__IDENT__	"X.01-25ECO04"
+#define	__REV__		"1.25.4"
 
 /*
 **++
@@ -31,6 +31,8 @@
 **		26-NOV-2026	RRL	X.01-25ECO03 : the HELLO held between the loader of SAT1 and its
 **					SOLICIT_SRV (IA64Emu 48-38).
 **
+**		29-NOV-2026	RRL	X.01-25ECO04 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
+**						is clean under LeakSanitizer (TheWorks 48-114).
 **--
 */
 
@@ -563,8 +565,7 @@ static	int	s_t$port	(
 		MH$CFG *	a_cfg
 			)
 {
-	if ( a_port->nnode && a_port->nodes[0].vc )
-		free(a_port->nodes[0].vc);
+	mh$tr_closeall(a_port);
 
 	memset(a_port, 0, sizeof(*a_port));
 
@@ -928,7 +929,7 @@ int		l_fd;
 	/*
 	**  /PASSIVE: never an answer
 	*/
-	free(l_port->nodes[0].vc);
+	mh$tr_closeall(l_port);
 	memset(l_port->nodes, 0, sizeof(l_port->nodes));
 	l_port->nnode	= 0;
 	l_port->passive	= 1;
@@ -939,6 +940,8 @@ int		l_fd;
 
 	unlink(l_img);
 	unlink(l_img2);
+
+	mh$tr_closeall(l_port);
 
 	printf("T_BOOT: %d check(s), %d failed\n", s_checks, s_fails);
 

@@ -1,6 +1,6 @@
 #define	__MODULE__	"MSCPHUB"
-#define	__IDENT__	"X.01-25ECO04"
-#define	__REV__		"1.25.4"
+#define	__IDENT__	"X.01-25ECO05"
+#define	__REV__		"1.25.5"
 
 /*
 **++
@@ -105,6 +105,8 @@
 **					X.01-24ECO04, MHMON X.01-21ECO01): whole numbers in their
 **					ranges, nothing before or after them, no leading zero in an
 **					IPv4 octet; the column of a refused text goes to the log.
+**		29-NOV-2026	RRL	X.01-25ECO05 : the circuits are freed at the stop of the server, after
+**					its statistics (MHTR X.01-25ECO01; TheWorks 48-114).
 **
 **--
 */
@@ -670,6 +672,7 @@ int	l_status;
 
 	mh$cc_shutdown(&s_port);
 	s_mh$stats();
+	mh$tr_closeall(&s_port);
 	mh$mbus_stop();
 	mh$stat_close();
 	mh$lan_close(&s_port);

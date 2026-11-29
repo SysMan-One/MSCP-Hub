@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_MCHAN"
-#define	__IDENT__	"X01-23"
-#define	__REV__		"1.23.0"
+#define	__IDENT__	"X01-23ECO1"
+#define	__REV__		"1.23.1"
 
 /*
 **++
@@ -26,6 +26,8 @@
 **
 **		26-OCT-2026	RRL	X01-23 : Initial revision.
 **
+**		29-NOV-2026	RRL	X01-23ECO1 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
+**						is clean under LeakSanitizer (TheWorks 48-114).
 **--
 */
 
@@ -289,8 +291,7 @@ static	int	s_t$setup	(
 {
 static	const uint8_t	s_mac [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x40, 0x02 };
 
-	for ( unsigned i = 0; i < a_port->nnode; i++ )
-		free(a_port->nodes[i].vc);
+	mh$tr_closeall(a_port);
 
 	memset(a_port, 0, sizeof(*a_port));
 
@@ -519,8 +520,7 @@ uint16_t	l_seq, l_our = 0;
 	unlink(l_img);
 	}
 
-	for ( unsigned i = 0; i < l_port->nnode; i++ )
-		free(l_port->nodes[i].vc);
+	mh$tr_closeall(l_port);
 
 	printf("T_MCHAN: %d check(s), %d failed\n", s_checks, s_fails);
 

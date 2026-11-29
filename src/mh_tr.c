@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHTR"
-#define	__IDENT__	"X01-23"
-#define	__REV__		"1.23.0"
+#define	__IDENT__	"X.01-25ECO01"
+#define	__REV__		"1.25.1"
 
 /*
 **++
@@ -73,6 +73,8 @@
 **		26-OCT-2026	RRL	X01-23 : a packet of the circuit taken by any channel of the node, ours sent
 **						by the channel MH$CC_CHAN picks, with its sequence number; a
 **						packet no open channel takes fails the circuit.
+**		29-NOV-2026	RRL	X.01-25ECO01 : MH$TR_CLOSE, MH$TR_CLOSEALL: the circuit MH$TR_OPEN allocates
+**						is freed (TheWorks 48-114).
 **
 **--
 */
@@ -277,6 +279,67 @@ unsigned	l_mtu, l_n = 0;
 	mh$tr_reset(a_port, a_node);
 
 	a_node->vc->maxwin = $MAX(1, $MIN(a_node->pipe_quota, MH$K_TR_WINDOW));
+
+	return	STS$K_SUCCESS;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Free the circuit of a node, with the packets of it: what MH$TR_OPEN
+**	allocated.  The caller has closed the circuit (MH$PPD_CLOSE or the
+**	stop of the server) and reads nothing of it afterwards; a node
+**	without a circuit is left as it is.  The server calls it once, when it
+**	has done with the statistics of its stop; a circuit is otherwise kept
+**	for the life of the entry of the node.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_node		The node
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS.
+**--
+*/
+int	mh$tr_close	(
+		MH$NODE *	a_node
+			)
+{
+	if ( !a_node->vc )
+		return	STS$K_SUCCESS;
+
+	free(a_node->vc->pool);
+	free(a_node->vc);
+	a_node->vc = NULL;
+
+	return	STS$K_SUCCESS;
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Free the circuits of all the nodes of the port.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS.
+**--
+*/
+int	mh$tr_closeall	(
+		MH$PORT *	a_port
+			)
+{
+	for ( unsigned i = 0; i < a_port->nnode; i++ )
+		mh$tr_close(&a_port->nodes[i]);
 
 	return	STS$K_SUCCESS;
 }

@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_SCS"
-#define	__IDENT__	"X01-10"
-#define	__REV__		"1.10.0"
+#define	__IDENT__	"X01-10ECO1"
+#define	__REV__		"1.10.1"
 
 /*
 **++
@@ -29,6 +29,8 @@
 **
 **		20-OCT-2026	RRL	X01-10 : Initial public version.
 **
+**		29-NOV-2026	RRL	X01-10ECO1 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
+**						is clean under LeakSanitizer (TheWorks 48-114).
 **--
 */
 
@@ -166,8 +168,7 @@ static	int	s_t$port	(
 {
 static	const uint8_t	s_mac [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x40, 0x02 };
 
-	if ( a_port->nnode && a_port->nodes[0].vc )
-		free(a_port->nodes[0].vc);
+	mh$tr_closeall(a_port);
 
 	memset(a_port, 0, sizeof(*a_port));
 
@@ -756,6 +757,8 @@ int		l_fd;
 	$CHECK((s_ntx == 1) && (nisca$get16(s_tx[0] + T$K_PAY + T$K_BODY + NISCA$K_SCS_STATUS) == NISCA$K_SCS_STNOMAT), "no units: MSCP$DISK, STNOMAT");
 
 	unlink(l_img);
+
+	mh$tr_closeall(l_port);
 
 	printf("T_SCS: %d check(s), %d failed\n", s_checks, s_fails);
 
