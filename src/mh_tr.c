@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHTR"
-#define	__IDENT__	"X.01-25ECO02"
-#define	__REV__		"1.25.2"
+#define	__IDENT__	"X.01-25ECO03"
+#define	__REV__		"1.25.3"
 
 /*
 **++
@@ -79,6 +79,9 @@
 **						emptied - it does not own its commands, the end of the
 **						connections has freed them by then (TheWorks todo of
 **						29-NOV-2026: not a leak at a reset; T_BLK checks it).
+**		29-NOV-2026	RRL	X.01-25ECO03 : MH$TR_CLOSE: its description says MHCC calls it too, for
+**						the entry of a node taken by a new one (TheWorks todo of
+**						29-NOV-2026).  No change to the code.
 **
 **--
 */
@@ -296,9 +299,11 @@ unsigned	l_mtu, l_n = 0;
 **	Free the circuit of a node, with the packets of it: what MH$TR_OPEN
 **	allocated.  The caller has closed the circuit (MH$PPD_CLOSE or the
 **	stop of the server) and reads nothing of it afterwards; a node
-**	without a circuit is left as it is.  The server calls it once, when it
-**	has done with the statistics of its stop; a circuit is otherwise kept
-**	for the life of the entry of the node.
+**	without a circuit is left as it is.  A circuit is kept for the life
+**	of the entry of the node: the server frees all of them when it has
+**	done with the statistics of its stop (MH$TR_CLOSEALL), and MHCC frees
+**	the one of an entry it gives to a new node when the table of the
+**	nodes is full, after MH$PPD_CLOSE.
 **
 **  FORMAL PARAMETERS:
 **

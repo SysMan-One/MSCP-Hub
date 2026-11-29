@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_MCHAN"
-#define	__IDENT__	"X01-23ECO1"
-#define	__REV__		"1.23.1"
+#define	__IDENT__	"X01-23ECO2"
+#define	__REV__		"1.23.2"
 
 /*
 **++
@@ -16,7 +16,9 @@
 **		another address, a buffer of 8100).  The second channel serves
 **		the circuit of the first: its packets are taken, ours go by the
 **		channel of the larger buffer, with its channel sequence number;
-**		the circuit lives while one channel of the node is open.
+**		the circuit lives while one channel of the node is open; the
+**		entry of a node given to a new one when the table of the nodes
+**		is full takes its circuit with it.
 **
 **  AUTHOR:	StarLet Squad and Ruslan R. Laishev (AKA: BadAss SysMan)
 **
@@ -28,6 +30,11 @@
 **
 **		29-NOV-2026	RRL	X01-23ECO1 : the circuits are freed by MH$TR_CLOSE(ALL), pool and all: the test
 **						is clean under LeakSanitizer (TheWorks 48-114).
+**		29-NOV-2026	RRL	X01-23ECO2 : the table of the nodes full: the entry of ALPHA1 taken by a
+**						new node, its circuit freed - closed, and open after the
+**						entry became an adapter of another node; the heap shrinks
+**						by the circuit, so a plain build sees a leak too (TheWorks
+**						todo of 29-NOV-2026).
 **--
 */
 
@@ -35,6 +42,30 @@
 #include	<stdlib.h>
 #include	<string.h>
 #include	<unistd.h>
+
+/*
+**  The heap of glibc 2.33 or later (MALLINFO2), when the allocator is its
+**  own: not under ASan or TSan, which bring theirs (a build under
+**  -fsanitize=leak alone is not told apart: its checks of the heap fail)
+*/
+#if	defined(__has_feature)
+#if	__has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define	T$K_SANALLOC	1
+#endif
+#endif
+
+#if	defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#ifndef	T$K_SANALLOC
+#define	T$K_SANALLOC	1
+#endif
+#endif
+
+#if	defined(__GLIBC__) && defined(__GLIBC_PREREQ) && !defined(T$K_SANALLOC)
+#if	__GLIBC_PREREQ(2, 33)
+#define	T$K_HEAP	1
+#include	<malloc.h>
+#endif
+#endif
 
 #include	"mh_def.h"
 #include	"t_frames.h"
@@ -220,6 +251,107 @@ unsigned	l_len = sizeof(s_lbreq);
 		}
 
 	return	mh$cc_input(a_port, l_f, l_len);
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	A HELLO of another node: the one of ALPHA1 with another source
+**	address and another SCSNODE.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**	a_mac		Its adapter
+**	a_name		Its SCSNODE, ASCIZ, 6 characters at most
+**
+**  RETURN VALUE:
+**	The condition value of MH$CC_INPUT.
+**--
+*/
+static	int	s_t$hello	(
+		MH$PORT *	a_port,
+	const	uint8_t *	a_mac,
+	const	char *		a_name
+			)
+{
+uint8_t	l_f [sizeof(s_hello_alpha1)], *l_cc = l_f + T$K_CC;
+
+	memcpy(l_f, s_hello_alpha1, sizeof(l_f));
+	memcpy(l_f + NISCA$K_SZ_MAC, a_mac, NISCA$K_SZ_MAC);
+
+	l_cc[NISCA$K_CC_NODENAME] = NISCA$K_SZ_NODENAME;
+	memset(l_cc + NISCA$K_CC_NODENAME + 1, ' ', NISCA$K_SZ_NODENAME);
+	memcpy(l_cc + NISCA$K_CC_NODENAME + 1, a_name, strnlen(a_name, NISCA$K_SZ_NODENAME));
+
+	return	mh$cc_input(a_port, l_f, sizeof(l_f));
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	The octets of the heap in use, to see that a circuit is freed in a
+**	build without LeakSanitizer.
+**
+**  FORMAL PARAMETERS:
+**
+**	None.
+**
+**  RETURN VALUE:
+**	The octets; 0 - not known (not glibc 2.33 or later, or a build under
+**	ASan or TSan, whose allocator is not the one of glibc).
+**--
+*/
+static	size_t	s_t$heap	(void)
+{
+#ifdef	T$K_HEAP
+struct mallinfo2	l_mi = mallinfo2();
+
+	return	l_mi.uordblks + l_mi.hblkhd;
+#else
+	return	0;
+#endif
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	Fill the table of the nodes: a HELLO of a node of its own from each
+**	free entry, 08-00-2B-E5-50-nn, NODEnn.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**
+**  RETURN VALUE:
+**	STS$K_SUCCESS.
+**--
+*/
+static	int	s_t$fill	(
+		MH$PORT *	a_port
+			)
+{
+uint8_t	l_mac [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x50, 0x00 };
+char	l_name [NISCA$K_SZ_NODENAME + 1];
+
+	for ( unsigned i = a_port->nnode; i < MH$K_MAXNODE; i++ )
+		{
+		l_mac[5] = (uint8_t) i;
+		snprintf(l_name, sizeof(l_name), "NODE%02u", i);
+		s_t$hello(a_port, l_mac, l_name);
+		s_ntx = 0;
+		}
+
+	return	STS$K_SUCCESS;
 }
 
 
@@ -482,6 +614,83 @@ uint16_t	l_seq, l_our = 0;
 	$CHECK((l_a1b->state != MH$K_CH_OPEN) && (l_vc->pbstate == MH$K_PB_CLOSED), "the EIA closed: the circuit failed");
 	$CHECK(l_ticks && (l_ticks <= MH$K_TR_RTO_MAX + 2), "... at its next retransmission, not after 30");
 	$CHECK(!l_jumbo, "... and no jumbo frame went to the EWA");
+	}
+
+	/*
+	**  The table of the nodes full: a new node takes the entry unheard of
+	**  the longest that has no channel - the EWA of ALPHA1, the owner of
+	**  a circuit closed with its channels.  The circuit and its packets go
+	**  with the entry - the heap shrinks by them (glibc 2.33 or later, no
+	**  ASan or TSan; under ASan LeakSanitizer tells) - the EIA owns itself
+	**  now, the new node
+	**  gets no circuit until its own START
+	*/
+	{
+	static	const uint8_t	s_new [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x60, 0x01 };
+	static	const uint8_t	s_new2 [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x60, 0x02 };
+	static	const uint8_t	s_new3 [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x60, 0x03 };
+	static	const uint8_t	s_new4 [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x60, 0x04 };
+	static	const uint8_t	s_new5 [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x60, 0x05 };
+	static	const uint8_t	s_a9 [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x42, 0x01 };
+	MH$NODE		*l_a9;
+	size_t		l_heap, l_poolsz;
+
+	s_t$setup(l_port);
+	l_a1 = &l_port->nodes[0];
+	l_a1b = &l_port->nodes[1];
+	l_vc = l_a1->vc;
+	s_t$run(l_port, MH$K_LISTEN_TMO + MH$K_TICKS_SEC, 0, 0);
+	$CHECK((l_a1->state == MH$K_CH_CLOSED) && (l_a1b->state == MH$K_CH_CLOSED) && (l_a1->vc == l_vc) && (l_vc->pbstate == MH$K_PB_CLOSED),
+		"ALPHA1 silent: both channels closed, the circuit closed and kept");
+
+	s_t$fill(l_port);
+	$CHECK(l_port->nnode == MH$K_MAXNODE, "the table of the nodes is full");
+
+	l_poolsz = (size_t) MH$K_TR_NPKT * l_vc->paysz;
+	l_heap = s_t$heap();
+	s_t$hello(l_port, s_new, "NEWBIE");
+	$CHECK((l_port->nnode == MH$K_MAXNODE) && !memcmp(l_a1->mac, s_new, NISCA$K_SZ_MAC) && !strcmp(l_a1->name, "NEWBIE"),
+		"a new node: the entry of the EWA is taken");
+	$CHECK(!l_heap || (l_heap >= s_t$heap() + l_poolsz + sizeof(MH$VC)), "... its circuit freed, the packets with it");
+	$CHECK(!l_a1->vc && !l_a1->owner && !l_a1b->owner, "... no circuit of its own yet, the EIA owns itself");
+
+	s_t$hello(l_port, s_new2, "NEWBI2");
+	$CHECK(!memcmp(l_a1b->mac, s_new2, NISCA$K_SZ_MAC) && !l_a1b->vc, "another one: the entry of the EIA, it had no circuit");
+
+	/*
+	**  The EWA comes back as ALPHA9, a node of the same system ID already
+	**  known by another adapter, while the EIA carries the circuit: its
+	**  channel closes, the entry becomes an adapter of ALPHA9 and keeps
+	**  the circuit, open - a channel that closes then closes the circuit
+	**  of its owner, ALPHA9, not this one.  The entry is taken when the
+	**  table is full: the circuit is closed before it is freed.  Three
+	**  entries are free to take, unheard of as long: three new nodes take
+	**  them, whatever the order
+	*/
+	s_t$setup(l_port);
+	l_a1 = &l_port->nodes[0];
+	l_a1b = &l_port->nodes[1];
+	l_vc = l_a1->vc;
+	s_t$hello(l_port, s_a9, "ALPHA9");
+	l_a9 = &l_port->nodes[2];
+	$CHECK((l_port->nnode == 3) && !l_a9->owner && !l_a9->vc, "ALPHA9 by an adapter of its own");
+
+	s_t$hello(l_port, s_ewa, "ALPHA9");
+	$CHECK((l_a1->owner == l_a9) && !l_a1b->owner && (l_a1->vc == l_vc) && (l_vc->pbstate == MH$K_PB_OPEN),
+		"the EWA as ALPHA9: an adapter of ALPHA9 now, the circuit stays with its entry, open");
+
+	s_t$run(l_port, MH$K_LISTEN_TMO + MH$K_TICKS_SEC, 0, 0);
+	$CHECK((l_a1->state == MH$K_CH_CLOSED) && (l_a1b->state == MH$K_CH_CLOSED) && (l_vc->pbstate == MH$K_PB_OPEN),
+		"... all the channels closed, the circuit still open");
+
+	s_t$fill(l_port);
+	l_heap = s_t$heap();
+	s_t$hello(l_port, s_new3, "NEWBI3");
+	s_t$hello(l_port, s_new4, "NEWBI4");
+	s_t$hello(l_port, s_new5, "NEWBI5");
+	$CHECK((!memcmp(l_a1->mac, s_new3, NISCA$K_SZ_MAC) || !memcmp(l_a1->mac, s_new4, NISCA$K_SZ_MAC) || !memcmp(l_a1->mac, s_new5, NISCA$K_SZ_MAC))
+		&& !l_a1->vc && !l_a1->owner, "three new nodes: the entry of the EWA is taken, no circuit on it");
+	$CHECK(!l_heap || (l_heap >= s_t$heap() + l_poolsz + sizeof(MH$VC)), "... its circuit closed and freed, the packets with it");
 	}
 
 	/*

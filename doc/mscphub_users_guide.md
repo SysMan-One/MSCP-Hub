@@ -1897,10 +1897,12 @@ puts in; "(s)" stands for a plural ending.
         HOSTSHUT received, the node is shutting down
         no acknowledgement after 30 retransmissions      frames are lost
         a block transfer the server does not take
+        its entry goes to another node, the table is full
         the server is stopping
 
     After a failure the server restarts the channel at once, and the node opens the circuit again in a
-    few seconds.
+    few seconds. A circuit closed because its entry goes to another node is of an adapter silent for 8
+    seconds at least, with no channel: nothing restarts.
 
     *User Action:* None if the circuit opens again. If it closes again and again, see Section 7.5.
 

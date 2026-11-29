@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHCC"
-#define	__IDENT__	"X.01-25ECO02"
-#define	__REV__		"1.25.2"
+#define	__IDENT__	"X.01-25ECO03"
+#define	__REV__		"1.25.3"
 
 /*
 **++
@@ -96,6 +96,10 @@
 **		26-NOV-2026	RRL	X.01-25ECO02 : no HELLO of ours between the loader of a
 **						satellite and its first SOLICIT_SRV; the open channels
 **						get a VERF meanwhile.
+**		29-NOV-2026	RRL	X.01-25ECO03 : the entry of a node taken by a new one when the table is
+**						full: its circuit is closed (MH$PPD_CLOSE) and freed with its
+**						packets (MH$TR_CLOSE) before the entry is cleared - it was
+**						lost at each reuse (TheWorks todo of 29-NOV-2026).
 **
 **--
 */
@@ -1241,6 +1245,15 @@ unsigned	l_nlen;
 				$MHMSG(MH$_MANYNODES, MH$K_MAXNODE, l_macstr);
 				return	STS$K_SUCCESS;
 				}
+
+			/*
+			**  The circuit of the entry goes with it: closed first
+			**  - an entry that has become an adapter of another
+			**  node while another adapter carried its circuit
+			**  keeps it open - then freed with its packets
+			*/
+			mh$ppd_close(a_port, l_node, "its entry goes to another node, the table is full");
+			mh$tr_close(l_node);
 			}
 
 		memset(l_node, 0, sizeof(*l_node));

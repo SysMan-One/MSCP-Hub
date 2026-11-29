@@ -1,6 +1,6 @@
 #define	__MODULE__	"MSCPHUB"
-#define	__IDENT__	"X.01-25ECO05"
-#define	__REV__		"1.25.5"
+#define	__IDENT__	"X.01-25ECO06"
+#define	__REV__		"1.25.6"
 
 /*
 **++
@@ -107,6 +107,9 @@
 **					IPv4 octet; the column of a refused text goes to the log.
 **		29-NOV-2026	RRL	X.01-25ECO05 : the circuits are freed at the stop of the server, after
 **					its statistics (MHTR X.01-25ECO01; TheWorks 48-114).
+**		29-NOV-2026	RRL	X.01-25ECO06 : the entry of a node taken by a new one when the table of
+**					the nodes is full frees the circuit of the old one, closed first
+**					(MHCC X.01-25ECO03; TheWorks todo of 29-NOV-2026).
 **
 **--
 */

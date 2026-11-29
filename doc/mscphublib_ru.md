@@ -1495,11 +1495,14 @@ restarted by the node (START on the open path)   the node rebooted
 HOSTSHUT received, the node is shutting down
 no acknowledgement after 30 retransmissions      frames are lost
 a block transfer the server does not take
+its entry goes to another node, the table is full
 the server is stopping
 ```
 
 После сбоя сервер сразу перезапускает канал, и узел снова открывает
-виртуальный канал через несколько секунд.
+виртуальный канал через несколько секунд. Виртуальный канал, закрытый
+потому, что его запись отдана другому узлу, принадлежал адаптеру,
+молчащему не меньше 8 секунд, без канала: ничего не перезапускается.
 
 Действия пользователя: Не нужны, если виртуальный канал открылся
 снова. Если он закрывается раз за разом, см. Troubleshooting.
