@@ -328,7 +328,14 @@ node when the table is full. An entry whose node comes with another name or syst
 circuit at once (`s_mh$cc_node`: `mh$ppd_close`, then `mh$tr_close`), even while another adapter
 still carries it: `s_mh$cc_link` lets that adapter go, and an entry that becomes an adapter of
 another node runs no circuit of its own - a circuit left there would have no channel, never be
-ticked, and keep its connections and commands.
+ticked, and keep its connections and commands. The adapters let go stay one node, the first of them
+the owner of the others, and their open channels are restarted (`mh$cc_restart`, as `s_mh$tr_fail`
+does): PEDRIVER of the node takes our CCSTART on its open channel for a restart of the path (A63),
+and its START opens a new circuit - left open, the channels would carry its packets to an entry
+with no circuit until it gave up the old one. A HOSTSHUT is not sent instead: it is a datagram of
+the circuit just freed, lost for good with its frame, and tells SCS of the node that the server
+shuts down. Only the adapters of the entry are restarted, none when it was an adapter itself: the
+circuit of another node is not touched.
 
 ## 3.4 mh_tr.c
 

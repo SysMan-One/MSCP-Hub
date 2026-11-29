@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHCC"
-#define	__IDENT__	"X.01-25ECO04"
-#define	__REV__		"1.25.4"
+#define	__IDENT__	"X.01-25ECO05"
+#define	__REV__		"1.25.5"
 
 /*
 **++
@@ -106,6 +106,13 @@
 **						became an adapter of another node kept the circuit open with no
 **						channel, its connections and commands until the entry was
 **						reused (TheWorks todo of 29-NOV-2026).
+**		29-NOV-2026	RRL	X.01-25ECO05 : the open channels of the adapters such a node had are
+**						restarted (MH$CC_RESTART, CCSTART): PEDRIVER restarts its
+**						path and its START opens a new circuit in a few seconds - they were
+**						left open with no circuit, the packets of the node dropped
+**						until it gave up the old one; the adapters let go stay one
+**						node - the first owns the others (TheWorks todo of
+**						29-NOV-2026).
 **
 **--
 */
@@ -546,9 +553,11 @@ static	int	s_mh$ch_close	(
 **++
 **  FUNCTIONAL DESCRIPTION:
 **
-**	Restart the channel of a node whose circuit has failed: close it and
-**	send CCSTART at once.  PEDRIVER of the node takes a CCSTART on its
-**	open channel for a restart of the path (A63) and starts it over.
+**	Restart the channel of a node whose circuit has failed (MHTR), or of
+**	an adapter whose circuit has gone with the entry that owned it, now
+**	of another node (S_MH$CC_NODE): close it and send CCSTART at once.
+**	PEDRIVER of the node takes a CCSTART on its open channel for a
+**	restart of the path (A63) and starts it over.
 **
 **  FORMAL PARAMETERS:
 **
@@ -1094,7 +1103,8 @@ unsigned	l_sz, l_bestsz = 0, l_open = 0;
 **	Tie an entry to the node it is an adapter of: another entry of the
 **	same system ID and name that owns itself is its owner.  The entries
 **	that had this one for their owner are let go first: it is a new node,
-**	or the same one by another name.
+**	or the same one by another name.  They stay one node: the first of
+**	them owns the others.
 **
 **  FORMAL PARAMETERS:
 **
@@ -1110,6 +1120,8 @@ static	int	s_mh$cc_link	(
 		MH$NODE *	a_node
 			)
 {
+MH$NODE	*l_new = NULL;
+
 	a_node->owner = NULL;
 	a_node->xch = NULL;
 
@@ -1117,8 +1129,17 @@ static	int	s_mh$cc_link	(
 		{
 		MH$NODE	*l_ch = &a_port->nodes[i];
 
+		/*
+		**  The first adapter let go owns the others: two adapters of a
+		**  node that owned themselves would run two circuits of one
+		*/
 		if ( l_ch->owner == a_node )
-			l_ch->owner = NULL;
+			{
+			l_ch->owner = l_new;
+
+			if ( !l_new )
+				l_new = l_ch;
+			}
 
 		if ( l_ch->xch == a_node )
 			l_ch->xch = NULL;
@@ -1180,7 +1201,8 @@ static	MH$NODE	*s_mh$cc_find	(
 **	node unheard of the longest when it has no channel.  A node that
 **	comes with another SCSNODE or system ID than before has its channel
 **	closed (INCOMP_CHNL of PEDRIVER), the circuit of its entry closed
-**	and freed, and is checked again.
+**	and freed, the open channels of the adapters it had restarted, and
+**	is checked again.
 **
 **  FORMAL PARAMETERS:
 **
@@ -1241,6 +1263,25 @@ unsigned	l_nlen;
 		*/
 		mh$ppd_close(a_port, l_node, "the node has changed its name or system ID");
 		mh$tr_close(l_node);
+
+		/*
+		**  The adapters it had still carry the circuit for the node, and
+		**  its packets would be dropped until its PEDRIVER gave it up.
+		**  Their channels are restarted: PEDRIVER takes a CCSTART on its
+		**  open channel for a restart of the path (A63), and its START
+		**  opens a new circuit.  Not a HOSTSHUT: a datagram of a circuit
+		**  just freed, lost for good if the frame is lost, and it tells
+		**  SCS of the node that the server shuts down.  The circuit of
+		**  another node is not touched: only the adapters of this entry,
+		**  none if it was an adapter itself
+		*/
+		for ( unsigned i = 0; i < a_port->nnode; i++ )
+			{
+			MH$NODE	*l_ch = &a_port->nodes[i];
+
+			if ( (l_ch->owner == l_node) && (l_ch->state == MH$K_CH_OPEN) )
+				mh$cc_restart(a_port, l_ch, "another adapter of the node has changed its name or system ID");
+			}
 		}
 	else	{
 		if ( a_port->nnode < MH$K_MAXNODE )

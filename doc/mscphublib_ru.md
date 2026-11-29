@@ -746,10 +746,14 @@ restarted by the node                    the node started a new channel
 no answer to the handshake in 5 seconds
 nothing heard from the node for 8 seconds
 the node has changed its name or system ID
+another adapter of the node has changed its name or system ID
 the server is stopping
 ```
 
 Работающий узел снова откроет канал через несколько секунд.
+«another adapter of the node ...» -- перезапуск: сервер сразу посылает
+в канал CCSTART, и узел открывает его снова уже с новым виртуальным
+каналом (см. VCCLOSE).
 
 Действия пользователя: Не нужны, если канал открылся снова. Если нет
 или если он закрывается раз за разом, см. Troubleshooting.
@@ -1505,8 +1509,12 @@ the server is stopping
 молчащему не меньше 8 секунд, без канала: ничего не перезапускается.
 Причина «the node has changed its name or system ID» приходит, даже
 если другой адаптер узла держит свой канал открытым: виртуальный канал
-принадлежал узлу, у которого этот адрес был раньше, и сервер ничего для
-него не перезапускает.
+принадлежал узлу, у которого этот адрес был раньше. Тогда сервер
+перезапускает открытые каналы остальных адаптеров этого узла (CHCLOSE
+«another adapter of the node has changed its name or system ID»), и
+через несколько секунд узел открывает по ним новый виртуальный канал,
+не дожидаясь своего тайм-аута; виртуальные каналы других узлов не
+затрагиваются.
 
 Действия пользователя: Не нужны, если виртуальный канал открылся
 снова. Если он закрывается раз за разом, см. Troubleshooting.

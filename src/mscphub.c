@@ -1,6 +1,6 @@
 #define	__MODULE__	"MSCPHUB"
-#define	__IDENT__	"X.01-25ECO07"
-#define	__REV__		"1.25.7"
+#define	__IDENT__	"X.01-25ECO08"
+#define	__REV__		"1.25.8"
 
 /*
 **++
@@ -114,6 +114,10 @@
 **					has the circuit of its entry closed and freed even while another
 **					adapter carries it (MHCC X.01-25ECO04, MHTR X.01-25ECO04;
 **					TheWorks todo of 29-NOV-2026).
+**		29-NOV-2026	RRL	X.01-25ECO08 : the other adapters of such a node have their open
+**					channels restarted, so that the node opens a new circuit in a
+**					few seconds, and stay one node (MHCC X.01-25ECO05; TheWorks todo of
+**					29-NOV-2026).
 **
 **--
 */

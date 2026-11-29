@@ -1,6 +1,6 @@
 #define	__MODULE__	"T_MCHAN"
-#define	__IDENT__	"X01-23ECO3"
-#define	__REV__		"1.23.3"
+#define	__IDENT__	"X.01-23ECO04"
+#define	__REV__		"1.23.4"
 
 /*
 **++
@@ -19,7 +19,9 @@
 **		the circuit lives while one channel of the node is open; the
 **		entry of a node given to a new one when the table of the nodes
 **		is full takes its circuit with it; so does an entry that comes
-**		as another node - its connections end at once.
+**		as another node - its connections end at once, the channels of
+**		the adapters it had are restarted and a new START on them
+**		opens a new circuit.
 **
 **  AUTHOR:	StarLet Squad and Ruslan R. Laishev (AKA: BadAss SysMan)
 **
@@ -41,6 +43,12 @@
 **						it: the circuit is closed and freed at that HELLO, the READ
 **						left to the disk and freed when it comes back, ALPHA9 keeps its
 **						own; the same as ALPHA8, a node not known (TheWorks todo of
+**						29-NOV-2026).
+**		29-NOV-2026	RRL	X.01-23ECO04 : at that HELLO the channel of the EIA is restarted, our
+**						CCSTART to it alone; its VERF opens it again, its START a new
+**						circuit, ALPHA9 untouched; ALPHA8 with a third adapter, the
+**						EIB: both restarted, the EIA owns the EIB, the START by the
+**						EIB opens the circuit of the EIA (TheWorks todo of
 **						29-NOV-2026).
 **--
 */
@@ -100,6 +108,7 @@ static	uint8_t		s_lbreq [124];
 
 static	const uint8_t	s_ewa [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x40, 0x01 };
 static	const uint8_t	s_eia [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x41, 0x01 };
+static	const uint8_t	s_eib [NISCA$K_SZ_MAC] = { 0x08, 0x00, 0x2B, 0xE5, 0x43, 0x01 };
 
 
 
@@ -413,6 +422,117 @@ uint8_t	l_f [sizeof(s_hello_alpha1)], *l_cc = l_f + T$K_CC;
 	memcpy(l_cc + NISCA$K_CC_NODENAME + 1, a_name, strnlen(a_name, NISCA$K_SZ_NODENAME));
 
 	return	mh$cc_input(a_port, l_f, sizeof(l_f));
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	The VERF of ALPHA1 by one of its adapters, of a buffer of 8100: the
+**	CCSTART of the reference frames with the type of a VERF.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**	a_mac		The adapter
+**
+**  RETURN VALUE:
+**	The condition value of MH$CC_INPUT.
+**--
+*/
+static	int	s_t$verf	(
+		MH$PORT *	a_port,
+	const	uint8_t *	a_mac
+			)
+{
+uint8_t	l_f [sizeof(s_ccstart_alpha1)], *l_cc = l_f + T$K_CC;
+
+	memcpy(l_f, s_ccstart_alpha1, sizeof(l_f));
+	l_cc[NISCA$K_CC_MSG] = (uint8_t) ((l_cc[NISCA$K_CC_MSG] & ~NISCA$M_CC_TYPE) | NISCA$K_CC_VERF);
+
+	return	s_t$via(a_port, l_f, sizeof(l_f), a_mac, 8100);
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	A TR frame of the reference ones (START, ACK) by one of the adapters
+**	of ALPHA1, on the incarnation of its channel given.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_port		The port context
+**	a_ref		The reference frame
+**	a_len		Its length
+**	a_mac		The adapter
+**	a_chseq		RMT_CHAN_SEQ_NUM
+**
+**  RETURN VALUE:
+**	The condition value of MH$CC_INPUT.
+**--
+*/
+static	int	s_t$path	(
+		MH$PORT *	a_port,
+	const	uint8_t *	a_ref,
+		unsigned	a_len,
+	const	uint8_t *	a_mac,
+		uint16_t	a_chseq
+			)
+{
+uint8_t	l_f [NISCA$K_MAXFRAME];
+
+	memcpy(l_f, a_ref, a_len);
+	nisca$put16(l_f + T$K_TR + NISCA$K_TR_RMT_CHSEQ, a_chseq);
+
+	return	s_t$via(a_port, l_f, a_len, a_mac, 0);
+}
+
+
+
+/*
+**++
+**  FUNCTIONAL DESCRIPTION:
+**
+**	How many of the frames sent went to an adapter, and how many of them
+**	were CC messages of a type.
+**
+**  FORMAL PARAMETERS:
+**
+**	a_mac		The adapter
+**	a_type		NISCA$K_CC_*
+**	a_ncc		Output: the CC messages of the type
+**
+**  RETURN VALUE:
+**	The frames to the adapter.
+**--
+*/
+static	unsigned s_t$sent	(
+	const	uint8_t *	a_mac,
+		unsigned	a_type,
+		unsigned *	a_ncc
+			)
+{
+unsigned	l_n = 0;
+
+	*a_ncc = 0;
+
+	for ( unsigned i = 0; i < s_ntx; i++ )
+		{
+		if ( memcmp(s_tx[i], a_mac, NISCA$K_SZ_MAC) )
+			continue;
+
+		l_n++;
+
+		if ( (s_tx[i][T$K_CC] & NISCA$M_CC_CCFLG) && ((s_tx[i][T$K_CC + NISCA$K_CC_MSG] & NISCA$M_CC_TYPE) == a_type) )
+			(*a_ncc)++;
+		}
+
+	return	l_n;
 }
 
 
@@ -790,7 +910,9 @@ uint16_t	l_seq, l_our = 0;
 	**  circuit of ALPHA1 has no channel any more - the EIA owns itself now
 	**  - and goes at once, closed and freed with its packets.  The
 	**  connection ends, the READ is left to the disk and freed when it
-	**  comes back, nothing is sent.  The circuit of ALPHA9 is not touched
+	**  comes back, nothing is sent for it.  The channel of the EIA, which
+	**  carried the circuit, is restarted: our CCSTART to it, the only
+	**  frame sent.  The circuit of ALPHA9 is not touched
 	*/
 	{
 	static	MH$CFG	s_cfg;
@@ -799,7 +921,9 @@ uint16_t	l_seq, l_our = 0;
 	uint8_t		l_b [52];
 	int		l_fd = mkstemp(l_img);
 	MH$VC		*l_vc9;
-	unsigned	l_norph;
+	MH$NODE		*l_a1c;
+	unsigned	l_norph, l_ncc, l_n;
+	uint16_t	l_chseq;
 
 	s_t$setup(l_port);
 	l_a1 = &l_port->nodes[0];
@@ -842,9 +966,15 @@ uint16_t	l_seq, l_our = 0;
 
 	l_poolsz = (size_t) MH$K_TR_NPKT * l_vc->paysz;
 	l_heap = s_t$heap();
+	l_chseq = l_a1b->lcl_chseq;
 	s_ntx = 0;
 	s_t$hello(l_port, s_ewa, "ALPHA9");
-	$CHECK((l_a1->owner == l_a9) && !l_a1b->owner && (l_a1b->state == MH$K_CH_OPEN), "the EWA as ALPHA9: an adapter of ALPHA9 now, the EIA owns itself");
+	$CHECK((l_a1->owner == l_a9) && !l_a1b->owner, "the EWA as ALPHA9: an adapter of ALPHA9 now, the EIA owns itself");
+	l_n = s_t$sent(s_eia, NISCA$K_CC_CCSTART, &l_ncc);
+	$CHECK((l_a1b->state == MH$K_CH_CCSTART_SENT) && (l_a1b->lcl_chseq == l_chseq + 1) && (s_ntx == 1) && (l_n == 1) && (l_ncc == 1)
+		&& (nisca$get16(s_tx[0] + T$K_CC + NISCA$K_CC_LCL_CHSEQ) == l_a1b->lcl_chseq),
+		"... the channel of the EIA restarted: our CCSTART to it, a new incarnation, nothing else sent");
+	s_ntx = 0;
 	$CHECK(!l_a1->vc && (!l_heap || (l_heap >= s_t$heap() + l_poolsz + sizeof(MH$VC))), "... the circuit of the entry freed, the packets with it");
 	for ( unsigned i = l_norph = 0; i < MH$K_MAXHRB; i++ )
 		l_norph += l_port->hrb[i] && l_port->hrb[i]->orphan;
@@ -858,9 +988,29 @@ uint16_t	l_seq, l_our = 0;
 	$CHECK(!s_ntx && !l_port->nhrb && !l_port->bufused && !l_port->units[0].current,
 		"the READ comes back: freed, nothing sent, the unit free");
 
+	/*
+	**  PEDRIVER of ALPHA1 takes our CCSTART on its open channel for a
+	**  restart of the path: its VERF, our VACK, the channel open again.
+	**  Its START by the EIA, on the new incarnation: a new circuit on the
+	**  entry of the EIA, our STACK by it; its ACK opens the path
+	*/
+	s_ntx = 0;
+	s_t$verf(l_port, s_eia);
+	l_n = s_t$sent(s_eia, NISCA$K_CC_VACK, &l_ncc);
+	$CHECK((l_a1b->state == MH$K_CH_OPEN) && (s_ntx == 1) && (l_n == 1) && (l_ncc == 1), "the VERF of the EIA: our VACK, the channel open again");
+
+	s_ntx = 0;
+	s_t$path(l_port, s_start_alpha1, sizeof(s_start_alpha1), s_eia, l_a1b->lcl_chseq);
+	$CHECK(l_a1b->vc && (l_a1b->vc != l_vc9) && (l_a1b->vc->pbstate == MH$K_PB_ST_REC) && (s_ntx == 1) && !memcmp(s_tx[0], s_eia, NISCA$K_SZ_MAC)
+		&& !(s_tx[0][T$K_CC] & NISCA$M_CC_CCFLG),
+		"... its START by the EIA: a new circuit of its own, our STACK by the EIA");
+	s_t$path(l_port, s_ack_alpha1, sizeof(s_ack_alpha1), s_eia, l_a1b->lcl_chseq);
+	$CHECK((l_a1b->vc->pbstate == MH$K_PB_OPEN) && !l_a1->vc && (l_a9->vc == l_vc9) && (l_vc9->pbstate == MH$K_PB_OPEN),
+		"... its ACK: the path open; the circuit of ALPHA9 untouched still");
+
 	s_t$run(l_port, MH$K_LISTEN_TMO + MH$K_TICKS_SEC, 0, 0);
-	$CHECK((l_a1->state == MH$K_CH_CLOSED) && (l_a1b->state == MH$K_CH_CLOSED) && !l_a1->vc && !l_a1b->vc,
-		"... all the channels closed, no circuit on either entry");
+	$CHECK((l_a1->state == MH$K_CH_CLOSED) && (l_a1b->state == MH$K_CH_CLOSED) && !l_a1->vc && (l_a1b->vc->pbstate == MH$K_PB_CLOSED),
+		"... all the channels closed, no circuit open on either entry");
 
 	/*
 	**  The table full: the entry is taken - three entries are free to
@@ -875,18 +1025,36 @@ uint16_t	l_seq, l_our = 0;
 		&& !l_a1->vc && !l_a1->owner, "three new nodes: the entry of the EWA is taken, no circuit on it");
 
 	/*
-	**  The EWA comes back as ALPHA8, a node not known: the entry owns
-	**  itself, the EIA is let go, the circuit has no channel either - it
-	**  goes too
+	**  The EWA comes back as ALPHA8, a node not known, while ALPHA1 has
+	**  its EIA and a third adapter, the EIB: the entry owns itself, the
+	**  circuit has no channel either - it goes too.  The EIA and the EIB
+	**  are let go, still one node: the EIA owns the EIB.  Both channels
+	**  are restarted; the START by the EIB opens the circuit of the EIA
 	*/
 	s_t$setup(l_port);
 	l_a1 = &l_port->nodes[0];
 	l_a1b = &l_port->nodes[1];
 	l_vc = l_a1->vc;
+	s_t$via(l_port, s_ccstart_alpha1, sizeof(s_ccstart_alpha1), s_eib, 8100);
+	s_t$via(l_port, s_vack_alpha1, sizeof(s_vack_alpha1), s_eib, 8100);
+	l_a1c = &l_port->nodes[2];
+	$CHECK((l_port->nnode == 3) && (l_a1c->owner == l_a1) && (l_a1c->state == MH$K_CH_OPEN), "the EIB of ALPHA1: a third adapter, open");
+
 	s_ntx = 0;
 	s_t$hello(l_port, s_ewa, "ALPHA8");
-	$CHECK(!l_a1->owner && !l_a1b->owner && (l_a1b->state == MH$K_CH_OPEN) && !l_a1->vc && !l_a1b->vc,
-		"the EWA as ALPHA8: a node of its own, the EIA owns itself, the circuit freed");
+	$CHECK(!l_a1->owner && !l_a1b->owner && (l_a1c->owner == l_a1b) && !l_a1->vc && !l_a1b->vc && !l_a1c->vc,
+		"the EWA as ALPHA8: a node of its own, the circuit freed; the EIA owns itself and the EIB");
+	l_n = s_t$sent(s_eia, NISCA$K_CC_CCSTART, &l_ncc);
+	$CHECK((l_a1b->state == MH$K_CH_CCSTART_SENT) && (l_n == 1) && (l_ncc == 1), "... the channel of the EIA restarted");
+	l_n = s_t$sent(s_eib, NISCA$K_CC_CCSTART, &l_ncc);
+	$CHECK((l_a1c->state == MH$K_CH_CCSTART_SENT) && (l_n == 1) && (l_ncc == 1) && (s_ntx == 2), "... and the one of the EIB, nothing else sent");
+
+	s_t$verf(l_port, s_eia);
+	s_t$verf(l_port, s_eib);
+	s_ntx = 0;
+	s_t$path(l_port, s_start_alpha1, sizeof(s_start_alpha1), s_eib, l_a1c->lcl_chseq);
+	$CHECK((l_a1b->state == MH$K_CH_OPEN) && (l_a1c->state == MH$K_CH_OPEN) && l_a1b->vc && (l_a1b->vc->pbstate == MH$K_PB_ST_REC) && !l_a1c->vc
+		&& (s_ntx == 1), "... both open again; the START by the EIB: the circuit of the EIA, our STACK");
 
 	unlink(l_img);
 	}

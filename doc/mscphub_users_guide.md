@@ -1397,9 +1397,12 @@ puts in; "(s)" stands for a plural ending.
         no answer to the handshake in 5 seconds
         nothing heard from the node for 8 seconds
         the node has changed its name or system ID
+        another adapter of the node has changed its name or system ID
         the server is stopping
 
-    A node that is still up opens the channel again in a few seconds.
+    A node that is still up opens the channel again in a few seconds. "another adapter of the node
+    ..." is a restart: the server sends CCSTART on the channel at once, and the node opens it again
+    with a new circuit (see VCCLOSE).
 
     *User Action:* None if the channel opens again. If it does not, or if it closes again and again,
     see Section 7.3.
@@ -1904,7 +1907,10 @@ puts in; "(s)" stands for a plural ending.
     few seconds. A circuit closed because its entry goes to another node is of an adapter silent for 8
     seconds at least, with no channel: nothing restarts. The reason "the node has changed its name or
     system ID" comes even while another adapter of the node keeps its channel open: the circuit was of
-    the node that had the address before, and the server restarts nothing for it.
+    the node that had the address before. The server then restarts the open channels of the other
+    adapters of that node (CHCLOSE "another adapter of the node has changed its name or system ID"),
+    and the node opens a new circuit over them in a few seconds instead of waiting for its own timeout;
+    the circuits of other nodes are not touched.
 
     *User Action:* None if the circuit opens again. If it closes again and again, see Section 7.5.
 
