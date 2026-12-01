@@ -1,6 +1,6 @@
 #define	__MODULE__	"MHUTL"
-#define	__IDENT__	"X.01-25ECO01"
-#define	__REV__		"1.25.1"
+#define	__IDENT__	"X.01-25ECO09"
+#define	__REV__		"1.25.9"
 
 /*
 **++
@@ -47,6 +47,8 @@
 **					refused text to the log.  mh$hex2bin scans into a local
 **					area, copies it on success and clears it (explicit_bzero:
 **					/AUTHORIZE is the password hash of the cluster).
+**		 1-DEC-2026	RRL	X.01-25ECO09 : mh$tz_set(), the digits of [+|-]hh[:mm], are read by the
+**					$SCAN_FAO (were two hand-made digit loops); the forms accepted are the same.
 **
 **--
 */
@@ -256,7 +258,9 @@ int	mh$tz_set	(
 	const	char *		a_spec
 			)
 {
-int	l_sign = 1, l_hh = 0, l_mm = 0, l_n = 0;
+size_t	l_pos = 0, l_pos2 = 0, l_len;
+int	l_sign = 1, l_hh, l_mm = 0;
+uint8_t	l_h8 = 0, l_m8 = 0;
 
 	if ( !a_spec || !*a_spec || !strcasecmp(a_spec, "LOCAL") )
 		{
@@ -273,24 +277,27 @@ int	l_sign = 1, l_hh = 0, l_mm = 0, l_n = 0;
 	if ( (*a_spec == '+') || (*a_spec == '-') )
 		l_sign = (*a_spec++ == '-') ? -1 : 1;
 
-	for ( ; (*a_spec >= '0') && (*a_spec <= '9') && (l_n < 2); a_spec++, l_n++ )
-		l_hh = l_hh * 10 + (*a_spec - '0');
+	l_len = strlen(a_spec);
 
-	if ( !l_n )
+	/*
+	**  The hour is one or two digits: the scanner takes any run of digits, so more than two
+	**  (leading zeros included) is told by where it stopped.  The limit is 14, as the zone is
+	**  checked below with the minutes.  A ':' and exactly two digits of minutes may follow.
+	*/
+	if ( !(1 & $SCAN_FAO("!UB{0,14}!+", a_spec, l_len, &l_pos, $U8(&l_h8))) || (l_pos > 2) )
 		return	STS$K_ERROR;
 
-	if ( *a_spec == ':' )
+	l_hh = l_h8;
+
+	if ( l_pos < l_len )
 		{
-		a_spec++;
-
-		for ( l_n = 0; (*a_spec >= '0') && (*a_spec <= '9') && (l_n < 2); a_spec++, l_n++ )
-			l_mm = l_mm * 10 + (*a_spec - '0');
-
-		if ( l_n != 2 )
+		if ( !(1 & $SCAN_FAO(":!2UB{0,59}", a_spec + l_pos, l_len - l_pos, &l_pos2, $U8(&l_m8))) )
 			return	STS$K_ERROR;
+
+		l_mm = l_m8;
 		}
 
-	if ( *a_spec || (l_mm > 59) || (l_hh * 60 + l_mm > 14 * 60) )
+	if ( l_hh * 60 + l_mm > 14 * 60 )
 		return	STS$K_ERROR;
 
 	s_tzoff = l_sign * (l_hh * 3600 + l_mm * 60);

@@ -25,6 +25,7 @@
 **  MODIFICATION HISTORY:
 **
 **		20-OCT-2026	RRL	X01-10 : Initial public version.
+**		 1-DEC-2026	RRL	(ident unchanged) : the forms of /TIMEZONE, mh$tz_set().
 **
 **--
 */
@@ -529,6 +530,25 @@ int		l_status;
 		"-5, +05:30, local, nothing");
 	$CHECK(!(1 & mh$tz_set("+15")) && !(1 & mh$tz_set("+3:7")) && !(1 & mh$tz_set("MSK")) && !(1 & mh$tz_set("+03:60")),
 		"+15, +3:7, MSK, +03:60 are refused");
+	{
+	/*  mh$tz_set(): every form, the limits, and what the hand-made loops refused (no sign after the sign, 3 digits, no minutes after ':') */
+	static const char *	l_ok [] = { "0", "00", "9", "09", "14", "-14", "+14:00", "-0", "+0:00", "+03", "-05:30", "+13:59", "+14:00", "utc", "+9:59", NULL };
+	static const char *	l_no [] = { "+", "-", "+15", "15", "+14:01", "+003", "+3:", "+3:5", "+3:005", "+03:60", "+03:", "+03:00:00", "+03x", "x", ":30", "+:30",
+		"++3", "+-3", " 3", "3 ", "+3 ", "+3:00 ", "+0x3", "+1e1", "-99", "+100", "+03.30", NULL };
+
+	for ( int i = 0; l_ok[i]; i++ )
+		$CHECK(1 & mh$tz_set(l_ok[i]), "/TIMEZONE form is accepted");
+
+	for ( int i = 0; l_no[i]; i++ )
+		$CHECK(!(1 & mh$tz_set(l_no[i])), "/TIMEZONE form is refused");
+
+	mh$tz_set("-05:30");
+	mh$tz_name(l_tz, sizeof(l_tz));
+	$CHECK(!strcmp(l_tz, "UTC-05:30"), "-05:30 is named UTC-05:30");
+	mh$tz_set("+9");
+	mh$tz_name(l_tz, sizeof(l_tz));
+	$CHECK(!strcmp(l_tz, "UTC+09:00"), "+9 is named UTC+09:00");
+	}
 	mh$tz_set("LOCAL");
 	}
 

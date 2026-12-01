@@ -46,6 +46,7 @@
 #					name or system ID while another adapter carries it.
 #		29-NOV-2026	RRL	X.01-25ECO08 : MHCC restarts the channels of the other adapters of
 #					such a node.
+#		 1-DEC-2026	RRL	X.01-25ECO09 : /TIMEZONE is read by $SCAN_FAO (MH_UTL).
 #
 #---
 

@@ -1,6 +1,6 @@
 #define	__MODULE__	"MSCPHUB"
-#define	__IDENT__	"X.01-25ECO08"
-#define	__REV__		"1.25.8"
+#define	__IDENT__	"X.01-25ECO09"
+#define	__REV__		"1.25.9"
 
 /*
 **++
@@ -118,6 +118,8 @@
 **					channels restarted, so that the node opens a new circuit in a
 **					few seconds, and stay one node (MHCC X.01-25ECO05; TheWorks todo of
 **					29-NOV-2026).
+**		 1-DEC-2026	RRL	X.01-25ECO09 : /TIMEZONE [+|-]hh[:mm] is read by $SCAN_FAO, the
+**					same forms taken (MH_UTL X.01-25ECO09).
 **
 **--
 */
