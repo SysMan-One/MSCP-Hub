@@ -102,6 +102,13 @@ mscphub /CONFIG=/etc/mscphub/mscphub.conf /PASSIVE
 
 Then run it as a service: see the User's Guide, Chapter 4.
 
+## Related projects
+
+- AlphaEmu - an AlphaServer ES40 and GS80 emulator for OpenVMS Alpha V8.3; MSCPHUB serves its
+  disks and loads its satellites by MOP: https://github.com/SysMan-One/yaAlphaEmu
+- IA64Emu - an HP Integrity (Itanium 2) emulator for OpenVMS I64 V8.4; MSCPHUB serves its disks
+  and loads its satellites by BOOTP and TFTP: https://github.com/SysMan-One/yaIA64Emu
+
 ## Author
 
 StarLet Squad and Ruslan R. Laishev
